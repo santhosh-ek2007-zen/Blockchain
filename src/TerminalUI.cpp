@@ -238,7 +238,8 @@ std::string TerminalUI::formatTimestamp(std::int64_t timestamp) {
 void TerminalUI::printDashboard(std::size_t totalBlocks,
                                 std::size_t pendingCount,
                                 bool isChainValid,
-                                std::size_t blockCapacity) {
+                                std::size_t blockCapacity,
+                                std::size_t flaggedCount) {
     constexpr std::size_t innerWidth = 72;
 
     std::cout << '\n';
@@ -246,7 +247,7 @@ void TerminalUI::printDashboard(std::size_t totalBlocks,
 
     // Title banner
     std::string title = "C++ BLOCKCHAIN LEDGER";
-    std::string subtitle = "Transaction-Based Blockchain Simulator";
+    std::string subtitle = "Transaction-Based Simulator & Risk Monitor";
     std::size_t tPad = (title.size() < innerWidth) ? (innerWidth - title.size()) / 2 : 0;
     std::cout << padLine(repeatChar(' ', tPad) + style(title, ANSI::BrightWhite), innerWidth) << '\n';
 
@@ -260,7 +261,6 @@ void TerminalUI::printDashboard(std::size_t totalBlocks,
     std::cout << padLine(" " + dashHead, innerWidth) << '\n';
 
     // Row 1: Committed Blocks & Pending Transactions
-    // Left half = 37 chars, Right half = 35 chars. Total = 72 chars.
     std::string bVal = std::to_string(totalBlocks);
     std::string bField = "   " + style("Committed Blocks : ", ANSI::Gray) + style(bVal, ANSI::BrightWhite);
     std::size_t bVis = visibleLength(bField);
@@ -295,6 +295,12 @@ void TerminalUI::printDashboard(std::size_t totalBlocks,
     }
     std::cout << padLine(vField + capField, innerWidth) << '\n';
 
+    // Row 3: Flagged Review Queue
+    std::string fVal = std::to_string(flaggedCount) + " tx(s)";
+    const char* fColor = (flaggedCount > 0) ? ANSI::BrightYellow : ANSI::BrightWhite;
+    std::string fField = "   " + style("Flagged Queue    : ", ANSI::Gray) + style(fVal, fColor);
+    std::cout << padLine(fField, innerWidth) << '\n';
+
     printDivider(76, '-');
 
     // Section 2: Available Operations
@@ -305,15 +311,19 @@ void TerminalUI::printDashboard(std::size_t totalBlocks,
         const char* key;
         const char* desc;
     } menuItems[] = {
-        {"1", "Create a transaction"},
-        {"2", "Mine pending transactions / create a block"},
-        {"3", "Display the blockchain explorer"},
-        {"4", "Check account balance"},
-        {"5", "Validate the blockchain integrity"},
-        {"6", "Demonstrate hash changes after tampering"},
-        {"7", "View pending transactions pool"},
-        {"8", "Create account / initialize demo balance"},
-        {"0", "Exit simulator"}
+        {" 1", "Create account / initialize demo balance"},
+        {" 2", "Create and submit transaction"},
+        {" 3", "Mine approved pending transactions"},
+        {" 4", "Display blockchain"},
+        {" 5", "Check account balance"},
+        {" 6", "Validate blockchain"},
+        {" 7", "Run controlled tampering demonstration"},
+        {" 8", "View approved pending transactions"},
+        {" 9", "View flagged transactions"},
+        {"10", "Review a flagged transaction (approve / reject)"},
+        {"11", "View latest risk assessment / report"},
+        {"12", "Configure risk thresholds and recipient watchlist"},
+        {" 0", "Exit"}
     };
 
     for (const auto& item : menuItems) {
@@ -639,7 +649,7 @@ void TerminalUI::displayPendingTransactions(const std::vector<Transaction>& pend
 
     if (pending.empty()) {
         std::cout << padLine("   " + style("The pending transaction pool is currently empty.", ANSI::BrightYellow), innerWidth) << '\n';
-        std::cout << padLine("   Use menu option [1] to submit transactions before mining a block.", innerWidth) << '\n';
+        std::cout << padLine("   Use menu option [2] to submit transactions before mining a block.", innerWidth) << '\n';
         printDoubleDivider(76);
         return;
     }
@@ -679,6 +689,160 @@ void TerminalUI::displayPendingTransactions(const std::vector<Transaction>& pend
     std::string capLine = "   " + style("Slots Remaining: ", ANSI::Gray) + std::to_string(capacity > pending.size() ? capacity - pending.size() : 0) + " available.";
     std::cout << padLine(capLine, innerWidth) << '\n';
 
+    printDoubleDivider(76);
+}
+
+void TerminalUI::displayRiskAssessment(const RiskAssessment& assessment) {
+    constexpr std::size_t innerWidth = 72;
+
+    std::cout << '\n';
+    printDoubleDivider(76);
+
+    std::string decisionTag;
+    switch (assessment.decision) {
+        case RiskDecision::APPROVED:
+            decisionTag = style("[ APPROVED ]", ANSI::BrightGreen);
+            break;
+        case RiskDecision::FLAGGED:
+            decisionTag = style("[ FLAGGED FOR REVIEW ]", ANSI::BrightYellow);
+            break;
+        case RiskDecision::REJECTED:
+            decisionTag = style("[ REJECTED ]", ANSI::BrightRed);
+            break;
+    }
+
+    std::cout << padLine(" RISK ASSESSMENT: " + decisionTag, innerWidth) << '\n';
+    printDivider(76, '-');
+
+    std::string scoreLine = "   " + style("Total Risk Score : ", ANSI::Gray) +
+                            style(std::to_string(assessment.totalScore), ANSI::BrightWhite);
+    std::cout << padLine(scoreLine, innerWidth) << '\n';
+
+    std::string ruleCountLine = "   " + style("Rules Evaluated  : ", ANSI::Gray) +
+                                std::to_string(assessment.ruleResults.size());
+    std::cout << padLine(ruleCountLine, innerWidth) << '\n';
+
+    printDivider(76, '-');
+    for (const RuleResult& res : assessment.ruleResults) {
+        std::string status = res.triggered
+            ? style("[TRIGGERED +" + std::to_string(res.score) + "]", ANSI::BrightYellow)
+            : style("[PASS +0]", ANSI::BrightGreen);
+        std::cout << padLine("   " + style(res.ruleName, ANSI::BrightCyan) + " " + status, innerWidth) << '\n';
+        if (res.triggered && !res.reason.empty()) {
+            std::string rLabel = "     " + style("Reason: ", ANSI::Gray);
+            printWrappedField(rLabel, res.reason, ANSI::Yellow, innerWidth);
+        }
+    }
+
+    printDoubleDivider(76);
+}
+
+void TerminalUI::displayFlaggedTransactions(const std::vector<Transaction>& flagged) {
+    constexpr std::size_t innerWidth = 72;
+
+    std::cout << '\n';
+    printDoubleDivider(76);
+    std::string header = "FLAGGED TRANSACTIONS REVIEW QUEUE (" + std::to_string(flagged.size()) + " Queued)";
+    std::cout << padLine(" " + style(header, ANSI::BrightYellow), innerWidth) << '\n';
+    printDoubleDivider(76);
+
+    if (flagged.empty()) {
+        std::cout << padLine("   " + style("No transactions are currently flagged for review.", ANSI::BrightGreen), innerWidth) << '\n';
+        printDoubleDivider(76);
+        return;
+    }
+
+    for (std::size_t i = 0; i < flagged.size(); ++i) {
+        const Transaction& tx = flagged[i];
+        std::ostringstream row;
+        row << "   [" << (i + 1) << "] " << tx.getSender() << " -> " << tx.getReceiver()
+            << " | Amount: " << Money(tx.getAmount()) << " units"
+            << " | Time: " << tx.getTimestamp();
+        std::cout << padLine(row.str(), innerWidth) << '\n';
+        std::cout << padLine("       ID: " + style(tx.getTransactionId(), ANSI::BrightCyan), innerWidth) << '\n';
+        if (i + 1 < flagged.size()) {
+            printDivider(76, '-');
+        }
+    }
+
+    printDivider(76, '-');
+    std::cout << padLine("   Note: Flagged transactions are held for review and never mined.", innerWidth) << '\n';
+    printDoubleDivider(76);
+}
+
+void TerminalUI::displayReviewResult(bool success, const std::string& message) {
+    if (success) {
+        displaySuccessMessage(message);
+    } else {
+        displayErrorMessage(message);
+    }
+}
+
+void TerminalUI::displayAccountCreationResult(bool success, const std::string& message) {
+    if (success) {
+        displaySuccessMessage(message);
+    } else {
+        displayErrorMessage(message);
+    }
+}
+
+void TerminalUI::displayRiskReport(const RiskReport& report) {
+    constexpr std::size_t innerWidth = 72;
+
+    std::cout << '\n';
+    printDoubleDivider(76);
+    std::cout << padLine(" " + style("LATEST RISK ASSESSMENT REPORT", ANSI::BrightWhite), innerWidth) << '\n';
+    printDivider(76, '-');
+
+    std::string idLine = "   " + style("Transaction ID : ", ANSI::Gray) +
+                         style(report.getTransactionId(), ANSI::BrightCyan);
+    std::cout << padLine(idLine, innerWidth) << '\n';
+    printDoubleDivider(76);
+
+    displayRiskAssessment(report.getAssessment());
+}
+
+void TerminalUI::displayRiskConfig(const RiskConfig& config) {
+    constexpr std::size_t innerWidth = 72;
+
+    std::cout << '\n';
+    printDoubleDivider(76);
+    std::cout << padLine(" " + style("RISK MONITORING CONFIGURATION (DEMO DEFAULTS / ACTIVE)", ANSI::BrightWhite), innerWidth) << '\n';
+    printDivider(76, '-');
+
+    std::ostringstream amt;
+    amt << "   Amount Threshold     : " << Money(config.amountThreshold) << " units (score: " << config.amountScore << ")";
+    std::cout << padLine(amt.str(), innerWidth) << '\n';
+
+    std::ostringstream vel;
+    vel << "   Velocity Limit       : " << config.velocityMax << " tx(s) in "
+        << config.velocityWindowSecs << "s (score: " << config.velocityScore << ")";
+    std::cout << padLine(vel.str(), innerWidth) << '\n';
+
+    std::ostringstream rec;
+    rec << "   Watchlist Score      : " << config.recipientScore
+        << " (" << config.watchlist.size() << " watched account(s))";
+    std::cout << padLine(rec.str(), innerWidth) << '\n';
+
+    if (!config.watchlist.empty()) {
+        std::string listStr;
+        for (const std::string& addr : config.watchlist) {
+            if (!listStr.empty()) {
+                listStr += ", ";
+            }
+            listStr += addr;
+        }
+        std::string wLabel = "   Watchlist Accounts   : ";
+        printWrappedField(wLabel, listStr, ANSI::BrightYellow, innerWidth);
+    }
+
+    std::ostringstream thr;
+    thr << "   Decision Thresholds  : Flag >= " << config.flagThreshold
+        << " | Reject >= " << config.rejectThreshold;
+    std::cout << padLine(thr.str(), innerWidth) << '\n';
+
+    printDivider(76, '-');
+    std::cout << padLine("   Educational deterministic rules only (not production fraud detection).", innerWidth) << '\n';
     printDoubleDivider(76);
 }
 

@@ -1,11 +1,33 @@
 #include "../include/Blockchain.h"
+#include "../include/RiskContext.h"
+#include <algorithm>
+#include <exception>
 #include <limits>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
+namespace {
+
+std::string joinTriggeredReasons(const RiskAssessment& assessment) {
+    std::string joined;
+    for (const RuleResult& res : assessment.ruleResults) {
+        if (res.triggered) {
+            if (!joined.empty()) {
+                joined += "; ";
+            }
+            joined += res.ruleName + ": " + res.reason;
+        }
+    }
+    return joined;
+}
+
+} // namespace
+
 // Creates the blockchain and adds the genesis block.
-Blockchain::Blockchain() : blockSize(10) {
+Blockchain::Blockchain(const RiskConfig& config)
+    : blockSize(10), riskConfig(config), riskEngine(config) {
     // The genesis block has index 0 and no transactions.
     std::vector<Transaction> genesisTransactions;
 
@@ -143,27 +165,109 @@ bool Blockchain::isTransactionValid(const Transaction& transaction) const {
     return true;
 }
 
-// Adds a valid transaction to the pending transaction list.
+// Validates, risk-scores, and routes a transaction.
+SubmissionResult Blockchain::submitTransaction(const Transaction& tx) {
+    SubmissionResult result;
+
+    if (!tx.isValid()) {
+        result.accepted = false;
+        result.decision = RiskDecision::REJECTED;
+        result.message = "Transaction failed basic validation (check sender, receiver, and positive amount).";
+        return result;
+    }
+
+    if (!accountExists(tx.getSender())) {
+        result.accepted = false;
+        result.decision = RiskDecision::REJECTED;
+        result.message = "Sender account '" + tx.getSender() + "' does not exist.";
+        return result;
+    }
+
+    if (!accountExists(tx.getReceiver())) {
+        result.accepted = false;
+        result.decision = RiskDecision::REJECTED;
+        result.message = "Receiver account '" + tx.getReceiver() + "' does not exist.";
+        return result;
+    }
+
+    if (!isTransactionValid(tx)) {
+        result.accepted = false;
+        result.decision = RiskDecision::REJECTED;
+        result.message = "Transaction rejected by ledger balance or overflow validation.";
+        return result;
+    }
+
+    // Build read-only history snapshot: committed + pending + flagged (excludes rejected).
+    std::vector<Transaction> history;
+    for (const Block& block : chain) {
+        const std::vector<Transaction>& blockTxs = block.getTransactions();
+        history.insert(history.end(), blockTxs.begin(), blockTxs.end());
+    }
+    history.insert(history.end(), pendingTransactions.begin(), pendingTransactions.end());
+    history.insert(history.end(), flaggedTransactions.begin(), flaggedTransactions.end());
+
+    RiskContext context{history, tx.getTimestamp()};
+
+    RiskAssessment assessment;
+    try {
+        assessment = riskEngine.evaluate(tx, context);
+    } catch (const std::exception& e) {
+        result.accepted = false;
+        result.decision = RiskDecision::REJECTED;
+        result.message = std::string("Risk evaluation failed: ") + e.what();
+        return result;
+    }
+
+    if (assessment.decision == RiskDecision::APPROVED) {
+        if (blockSize == 0 || pendingTransactions.size() >= blockSize) {
+            result.accepted = false;
+            result.decision = RiskDecision::REJECTED;
+            result.message = "Pending transaction pool is at block capacity (" +
+                             std::to_string(blockSize) + "). Mine pending transactions first.";
+            return result;
+        }
+    }
+
+    // Strong guarantee: all checks and evaluation succeeded; now record report and route.
+    riskReports.emplace_back(tx.getTransactionId(), assessment);
+
+    result.accepted = true;
+    result.decision = assessment.decision;
+    result.assessment = assessment;
+
+    const std::string reasons = joinTriggeredReasons(assessment);
+    switch (assessment.decision) {
+        case RiskDecision::APPROVED:
+            pendingTransactions.push_back(tx);
+            result.message = "Transaction approved and added to pending pool (risk score: " +
+                             std::to_string(assessment.totalScore) + ").";
+            break;
+
+        case RiskDecision::FLAGGED:
+            flaggedTransactions.push_back(tx);
+            result.message = "Transaction flagged for review (risk score: " +
+                             std::to_string(assessment.totalScore) + ").";
+            if (!reasons.empty()) {
+                result.message += " Reasons: " + reasons;
+            }
+            break;
+
+        case RiskDecision::REJECTED:
+            result.message = "Transaction rejected by risk rules (risk score: " +
+                             std::to_string(assessment.totalScore) + ").";
+            if (!reasons.empty()) {
+                result.message += " Reasons: " + reasons;
+            }
+            break;
+    }
+
+    return result;
+}
+
+// Adds a valid transaction to the pending transaction list only if APPROVED.
 bool Blockchain::addTransaction(const Transaction& transaction) {
-    // A block must have room for at least one transaction.
-    if (blockSize == 0) {
-        return false;
-    }
-
-    // Do not allow more pending transactions than the block can hold.
-    if (pendingTransactions.size() >= blockSize) {
-        return false;
-    }
-
-    // Reject invalid transactions before storing them.
-    if (!isTransactionValid(transaction)) {
-        return false;
-    }
-
-    // Store the transaction until the next block is mined.
-    pendingTransactions.push_back(transaction);
-
-    return true;
+    const SubmissionResult res = submitTransaction(transaction);
+    return res.accepted && res.decision == RiskDecision::APPROVED;
 }
 
 // Creates a block from the pending transactions and updates the ledger.
@@ -376,6 +480,76 @@ const std::vector<Block>& Blockchain::getChain() const {
 // Returns the pending transactions as a read-only reference.
 const std::vector<Transaction>& Blockchain::getPendingTransactions() const {
     return pendingTransactions;
+}
+
+const std::vector<Transaction>& Blockchain::getFlaggedTransactions() const {
+    return flaggedTransactions;
+}
+
+bool Blockchain::approveFlaggedTransaction(const std::string& id, std::string* errorMessage) {
+    auto setError = [&](const std::string& msg) {
+        if (errorMessage != nullptr) {
+            *errorMessage = msg;
+        }
+    };
+
+    auto it = std::find_if(flaggedTransactions.begin(), flaggedTransactions.end(),
+                           [&](const Transaction& tx) { return tx.getTransactionId() == id; });
+    if (it == flaggedTransactions.end()) {
+        setError("Flagged transaction '" + id + "' not found.");
+        return false;
+    }
+
+    if (blockSize == 0 || pendingTransactions.size() >= blockSize) {
+        setError("Pending transaction pool is at capacity (" + std::to_string(blockSize) +
+                 "). Mine pending transactions first.");
+        return false;
+    }
+
+    if (!isTransactionValid(*it)) {
+        setError("Cannot approve flagged transaction '" + id +
+                 "': sender funds or validation checks failed under current ledger state.");
+        return false;
+    }
+
+    pendingTransactions.push_back(*it);
+    flaggedTransactions.erase(it);
+    return true;
+}
+
+bool Blockchain::rejectFlaggedTransaction(const std::string& id, std::string* errorMessage) {
+    auto setError = [&](const std::string& msg) {
+        if (errorMessage != nullptr) {
+            *errorMessage = msg;
+        }
+    };
+
+    auto it = std::find_if(flaggedTransactions.begin(), flaggedTransactions.end(),
+                           [&](const Transaction& tx) { return tx.getTransactionId() == id; });
+    if (it == flaggedTransactions.end()) {
+        setError("Flagged transaction '" + id + "' not found.");
+        return false;
+    }
+
+    flaggedTransactions.erase(it);
+    return true;
+}
+
+const std::vector<RiskReport>& Blockchain::getRiskReports() const {
+    return riskReports;
+}
+
+void Blockchain::setRiskConfig(const RiskConfig& cfg) {
+    riskEngine.reconfigure(cfg);
+    riskConfig = cfg;
+}
+
+const RiskConfig& Blockchain::getRiskConfig() const {
+    return riskConfig;
+}
+
+std::size_t Blockchain::getBlockSize() const {
+    return blockSize;
 }
 
 bool Blockchain::createAccount(const std::string& name,

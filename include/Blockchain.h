@@ -7,7 +7,17 @@
 #include <vector>
 #include "Block.h"
 #include "HashUtil.h"
+#include "RiskEngine.h"
+#include "RiskReport.h"
+#include "RiskRule.h"
 #include "Transaction.h"
+
+struct SubmissionResult {
+    bool accepted = false;                  // passed structural + balance validation
+    RiskDecision decision = RiskDecision::APPROVED; // meaningful only if accepted
+    std::string message;                    // human-readable outcome
+    RiskAssessment assessment;              // empty/default if !accepted
+};
 
 class Blockchain {
 private:
@@ -17,17 +27,28 @@ private:
     // Stores transactions waiting to be mined.
     std::vector<Transaction> pendingTransactions;
 
+    // Stores transactions awaiting manual review (never mined directly).
+    std::vector<Transaction> flaggedTransactions;
+
     // Stores the confirmed balance of each address.
     std::map<std::string, std::int64_t> balances;
 
     // Maximum number of transactions allowed in one block.
     std::size_t blockSize;
 
+    // Active risk configuration, evaluation engine, and assessment audit log.
+    RiskConfig riskConfig;
+    RiskEngine riskEngine;
+    std::vector<RiskReport> riskReports;
+
 public:
     // Creates a blockchain and its genesis block.
-    Blockchain();
+    explicit Blockchain(const RiskConfig& config = RiskConfig{});
 
-    // Adds a transaction if it passes validation.
+    // Validates, risk-scores, and routes a transaction (APPROVED / FLAGGED / REJECTED).
+    SubmissionResult submitTransaction(const Transaction& tx);
+
+    // Adds a transaction only if it is valid and APPROVED by risk monitoring.
     bool addTransaction(const Transaction& transaction);
 
     // Checks whether a transaction is valid against the current ledger.
@@ -56,6 +77,15 @@ public:
 
     // Returns pending transactions without allowing modification.
     const std::vector<Transaction>& getPendingTransactions() const;
+
+    // Flagged transaction review queue and risk monitoring accessors/controls.
+    const std::vector<Transaction>& getFlaggedTransactions() const;
+    bool approveFlaggedTransaction(const std::string& id, std::string* errorMessage = nullptr);
+    bool rejectFlaggedTransaction(const std::string& id, std::string* errorMessage = nullptr);
+    const std::vector<RiskReport>& getRiskReports() const;
+    void setRiskConfig(const RiskConfig& cfg);
+    const RiskConfig& getRiskConfig() const;
+    std::size_t getBlockSize() const;
 
     // Set the initial balances
     void initializeAccount(const std::string& account, long long amount);

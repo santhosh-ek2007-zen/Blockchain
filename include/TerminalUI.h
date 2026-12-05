@@ -6,6 +6,10 @@
 #include <string>
 #include <vector>
 #include "Block.h"
+#include "Money.h"
+#include "RiskEngine.h"
+#include "RiskReport.h"
+#include "RiskRule.h"
 #include "Transaction.h"
 
 class TerminalUI {
@@ -26,7 +30,8 @@ public:
     static void printDashboard(std::size_t totalBlocks,
                                std::size_t pendingCount,
                                bool isChainValid,
-                               std::size_t blockCapacity = 10);
+                               std::size_t blockCapacity = 10,
+                               std::size_t flaggedCount = 0);
 
     static void printHeader(const std::string& title, const std::string& subtitle = "");
     static void printSection(const std::string& title);
@@ -70,6 +75,14 @@ public:
 
     static void displayPendingTransactions(const std::vector<Transaction>& pending,
                                            std::size_t capacity = 10);
+
+    // Risk monitoring & account displays
+    static void displayRiskAssessment(const RiskAssessment& assessment);
+    static void displayFlaggedTransactions(const std::vector<Transaction>& flagged);
+    static void displayReviewResult(bool success, const std::string& message);
+    static void displayAccountCreationResult(bool success, const std::string& message);
+    static void displayRiskReport(const RiskReport& report);
+    static void displayRiskConfig(const RiskConfig& config);
 
     // Messages and prompts
     static void displayErrorMessage(const std::string& message);
