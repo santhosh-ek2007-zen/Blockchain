@@ -336,37 +336,80 @@ void TerminalUI::printDashboard(std::size_t totalBlocks,
     printDoubleDivider(76);
 }
 
+namespace {
+
+void printTransactionResultBox(const std::string& statusTag,
+                               const char* explanationColor,
+                               const std::string& sender,
+                               const std::string& receiver,
+                               std::int64_t amount,
+                               const std::string& explanation) {
+    constexpr std::size_t innerWidth = 72;
+
+    std::cout << '\n';
+    TerminalUI::printDoubleDivider(76);
+
+    std::string header = "TRANSACTION RESULT: " + statusTag;
+    std::cout << TerminalUI::padLine(" " + header, innerWidth) << '\n';
+    TerminalUI::printDivider(76, '-');
+
+    std::string sLine = "   " + style("Sender Account   : ", ANSI::Gray) + style(sender, ANSI::BrightWhite);
+    std::cout << TerminalUI::padLine(sLine, innerWidth) << '\n';
+
+    std::string rLine = "   " + style("Receiver Account : ", ANSI::Gray) + style(receiver, ANSI::BrightWhite);
+    std::cout << TerminalUI::padLine(rLine, innerWidth) << '\n';
+
+    std::string aLine = "   " + style("Transfer Amount  : ", ANSI::Gray) + style(std::to_string(amount) + " coins", ANSI::BrightWhite);
+    std::cout << TerminalUI::padLine(aLine, innerWidth) << '\n';
+
+    std::string eLabel = "   " + style("Explanation      : ", ANSI::Gray);
+    printWrappedField(eLabel, explanation, explanationColor, innerWidth);
+
+    TerminalUI::printDoubleDivider(76);
+}
+
+} // namespace
+
 void TerminalUI::displayTransactionResult(bool accepted,
                                          const std::string& sender,
                                          const std::string& receiver,
                                          std::int64_t amount,
                                          const std::string& explanation) {
-    constexpr std::size_t innerWidth = 72;
-
-    std::cout << '\n';
-    printDoubleDivider(76);
-
-    std::string statusTag = accepted
+    const std::string statusTag = accepted
         ? style("[ ACCEPTED ]", ANSI::BrightGreen)
         : style("[ REJECTED ]", ANSI::BrightRed);
+    printTransactionResultBox(
+        statusTag,
+        accepted ? ANSI::Green : ANSI::BrightRed,
+        sender,
+        receiver,
+        amount,
+        explanation
+    );
+}
 
-    std::string header = "TRANSACTION RESULT: " + statusTag;
-    std::cout << padLine(" " + header, innerWidth) << '\n';
-    printDivider(76, '-');
-
-    std::string sLine = "   " + style("Sender Account   : ", ANSI::Gray) + style(sender, ANSI::BrightWhite);
-    std::cout << padLine(sLine, innerWidth) << '\n';
-
-    std::string rLine = "   " + style("Receiver Account : ", ANSI::Gray) + style(receiver, ANSI::BrightWhite);
-    std::cout << padLine(rLine, innerWidth) << '\n';
-
-    std::string aLine = "   " + style("Transfer Amount  : ", ANSI::Gray) + style(std::to_string(amount) + " coins", ANSI::BrightWhite);
-    std::cout << padLine(aLine, innerWidth) << '\n';
-
-    std::string eLabel = "   " + style("Explanation      : ", ANSI::Gray);
-    printWrappedField(eLabel, explanation, accepted ? ANSI::Green : ANSI::BrightRed, innerWidth);
-
-    printDoubleDivider(76);
+void TerminalUI::displayTransactionResult(RiskDecision decision,
+                                         const std::string& sender,
+                                         const std::string& receiver,
+                                         std::int64_t amount,
+                                         const std::string& explanation) {
+    std::string statusTag;
+    const char* color = ANSI::BrightRed;
+    switch (decision) {
+        case RiskDecision::APPROVED:
+            statusTag = style("[ APPROVED ]", ANSI::BrightGreen);
+            color = ANSI::Green;
+            break;
+        case RiskDecision::FLAGGED:
+            statusTag = style("[ FLAGGED FOR REVIEW ]", ANSI::BrightYellow);
+            color = ANSI::Yellow;
+            break;
+        case RiskDecision::REJECTED:
+            statusTag = style("[ REJECTED ]", ANSI::BrightRed);
+            color = ANSI::BrightRed;
+            break;
+    }
+    printTransactionResultBox(statusTag, color, sender, receiver, amount, explanation);
 }
 
 void TerminalUI::displayBlockCreationResult(bool success,

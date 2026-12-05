@@ -4,16 +4,16 @@ This document explains the purpose of each data member and member function in th
 
 ## Overview
 
-The `Blockchain` class manages the block history, pending transactions, account balances, and the maximum number of transactions allowed in a block.
+The `Blockchain` class manages the block history, approved pending transactions, flagged transactions awaiting review, account balances, risk monitoring engine, and risk assessment reports.
 
 Its main responsibilities are to:
 
 - Initialize the blockchain with a genesis block.
-- Validate and queue transactions.
-- Create blocks from pending transactions.
-- Maintain account balances.
-- Provide read-only access to blockchain data.
-- Check the integrity of the block chain.
+- Create accounts explicitly (`createAccount()`); never create or fund accounts implicitly.
+- Validate, risk-score, and route transactions via `submitTransaction()`.
+- Hold transactions flagged for review in `flaggedTransactions` (never mined unless manually approved).
+- Create blocks from approved pending transactions via `minePendingTransactions()`.
+- Maintain confirmed account balances and verify chain integrity (`isChainValid()`).
 
 ## Data Members
 
@@ -76,29 +76,61 @@ In the current implementation, the constructor initializes it to `10`.
 
 **Why it is needed:** It limits the number of transactions accepted into the pending pool and included in a block.
 
+### 5. `flaggedTransactions`, `riskConfig`, `riskEngine`, `riskReports`
+
+- `flaggedTransactions` (`std::vector<Transaction>`): holds transactions whose risk assessment returned `FLAGGED` until reviewed via `approveFlaggedTransaction()` or `rejectFlaggedTransaction()`. Never mined directly.
+- `riskConfig` (`RiskConfig`) and `riskEngine` (`RiskEngine`): active risk monitoring rules and thresholds.
+- `riskReports` (`std::vector<RiskReport>`): chronological audit log of every risk evaluation (`newest last`).
+
 ---
 
 ## Member Functions
 
-### 1. `Blockchain()`
+### 1. `Blockchain(const RiskConfig& config = RiskConfig{})`
+
+Initializes `blockSize = 10`, `riskConfig`, `riskEngine`, and the genesis block (index `0`, empty transactions, `previousHash = "0"`). No accounts are pre-funded.
+
+### 2. Explicit Account APIs (`createAccount()`, `accountExists()`, `initializeAccount()`)
 
 ```cpp
-Blockchain();
+bool createAccount(const std::string& name, std::int64_t initialBalance, std::string* errorMessage = nullptr);
+bool accountExists(const std::string& name) const;
+void initializeAccount(const std::string& account, long long amount); // delegates to createAccount
 ```
 
-**Purpose:** Initializes a new blockchain.
+`createAccount()` fails (returning `false` with no state change) if `name` is empty, `initialBalance < 0`, or the account already exists.
 
-The constructor:
+### 3. `submitTransaction()` & `addTransaction()`
 
-1. Sets the block capacity (`blockSize`) to `10`.
-2. Creates the genesis block with index `0`.
-3. Gives the genesis block an empty transaction list.
-4. Sets the genesis block's previous hash to `"0"`.
-5. Adds the genesis block to `chain`.
+```cpp
+SubmissionResult submitTransaction(const Transaction& tx);
+bool addTransaction(const Transaction& transaction); // true iff accepted && APPROVED
+```
 
-**Why it is needed:** Every blockchain needs a starting block from which later blocks can be linked.
+1. Validates `tx.isValid()` and `isTransactionValid(tx)` (both sender and receiver **must already exist**, plus spendable balance after pending outgoing and receiver overflow checks). On failure, returns `accepted = false` without modifying state.
+2. Builds `RiskContext` from committed + pending + flagged transactions (excluding prior rejected submissions) with `evaluationTime = tx.getTimestamp()`.
+3. Calls `riskEngine.evaluate()`. On `RiskEvaluationError`, returns `accepted = false` with no state change.
+4. For `APPROVED`, checks `blockSize` capacity before mutating state; logs a `RiskReport` and routes:
+   - `APPROVED` -> `pendingTransactions`
+   - `FLAGGED` -> `flaggedTransactions`
+   - `REJECTED` -> stored in neither queue (logged in `riskReports`).
 
-**Current limitation:** Creating a genesis block does not automatically give any account an initial balance. Since `balances` starts empty, a controlled initial-funding mechanism is needed if the application should support transfers from funded accounts.
+### 4. Review Queue & Risk Configuration APIs
+
+```cpp
+const std::vector<Transaction>& getFlaggedTransactions() const;
+bool approveFlaggedTransaction(const std::string& id, std::string* errorMessage = nullptr);
+bool rejectFlaggedTransaction(const std::string& id, std::string* errorMessage = nullptr);
+const std::vector<RiskReport>& getRiskReports() const;
+void setRiskConfig(const RiskConfig& cfg); // atomic via RiskEngine::reconfigure()
+const RiskConfig& getRiskConfig() const;
+```
+
+`approveFlaggedTransaction()` re-runs `isTransactionValid()` and block capacity checks without re-running risk scoring; if validation fails, the transaction stays in `flaggedTransactions`.
+
+---
+
+## Legacy Core Member Notes
 
 ### 2. `isTransactionValid()`
 
@@ -111,6 +143,7 @@ bool isTransactionValid(const Transaction& transaction) const;
 The function rejects transactions when, for example:
 
 - The sender or receiver address is empty.
+- The sender or receiver account does not exist in `balances`.
 - The sender and receiver are the same.
 - The amount is not positive.
 - The sender does not have enough available funds.
@@ -156,11 +189,13 @@ The function:
 2. Rejects an empty pending list or a list that exceeds the configured capacity.
 3. Copies `balances` into a temporary map.
 4. Validates and applies the pending transfers to that temporary map.
-5. Creates a new block containing the pending transactions.
+5. Creates a new block containing the pending transactions (computing SHA-256 via `HashUtil`). If `HashComputationError` is thrown, `chain`, `balances`, and `pendingTransactions` remain untouched and `false` is returned.
 6. Links the new block to the latest block using the latest block's hash.
 7. Adds the new block to `chain`.
 8. Commits the temporary balances to `balances`.
 9. Clears `pendingTransactions` after success.
+
+Also catches `HashComputationError` in `isChainValid()`, returning `false` if any block hash cannot be verified.
 
 It returns `true` when the block is added successfully and `false` when the operation is rejected.
 

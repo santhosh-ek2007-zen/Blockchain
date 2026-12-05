@@ -169,8 +169,7 @@ void handleTransactionInput(Blockchain& blockchain) {
         return;
     }
 
-    const bool addedToPending = (result.decision == RiskDecision::APPROVED);
-    TerminalUI::displayTransactionResult(addedToPending, sender, receiver, amount, result.message);
+    TerminalUI::displayTransactionResult(result.decision, sender, receiver, amount, result.message);
     TerminalUI::displayRiskAssessment(result.assessment);
     TerminalUI::promptContinue();
 }

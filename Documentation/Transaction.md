@@ -60,9 +60,8 @@ exact declarations and types should be checked against `Transaction.h`.
                                                   amount in the smallest
                                                   chosen unit.
 
-  `timestamp`             Integer time value or   Records when the
-                          string                  transaction was
-                                                  created.
+  `timestamp`             `std::int64_t`          Unix seconds when the
+                                                  transaction was created.
 
   `transactionId`         `std::string`           Stores the
                                                   transaction's
@@ -91,9 +90,7 @@ responsibility, not a `Transaction` responsibility.
 
 ### 3.4 `timestamp`
 
-Records the time associated with the transaction. Choose a consistent
-representation and serialization format so the same transaction state
-can be represented deterministically.
+Records the transaction creation time in **Unix seconds** (`std::int64_t`). The 3-argument constructor stamps `std::time(nullptr)`, while the 4-argument constructor accepts an explicit `std::int64_t` timestamp for deterministic testing and replay.
 
 ### 3.5 `transactionId`
 
@@ -117,16 +114,14 @@ uncontrolled external changes.
 The architecture specification identifies the following operations. Use
 the exact declarations from your current `Transaction.h`.
 
-### 4.1 Constructor
+### 4.1 Constructors
 
-**Responsibility:** Initialize the transaction's fields and associated
-metadata.
+```cpp
+Transaction(const std::string& sender, const std::string& receiver, std::int64_t amount);
+Transaction(const std::string& sender, const std::string& receiver, std::int64_t amount, std::int64_t timestamp);
+```
 
-The constructor receives or establishes the sender, receiver, amount,
-timestamp, and transaction identifier according to the implementation's
-design. Ensure that the initialization behavior is consistent and that
-invalid values can be detected by the validation function or constructor
-policy.
+The 3-argument constructor delegates to the 4-argument constructor using `static_cast<std::int64_t>(std::time(nullptr))`. Both constructors generate `transactionId` in the format `tx_<timestamp>_<hex>`.
 
 ### 4.2 `isValid()`
 
@@ -177,18 +172,15 @@ This provides access to transaction metadata.
 This allows the application and tests to identify or inspect a
 transaction according to the project's identifier policy.
 
-### 4.8 `toString()` / `serialize()`
+### 4.8 `toString()`
 
-**Responsibility:** Produce a consistent representation of the
-transaction.
+**Declaration:** `std::string toString() const;`
 
-The architecture allows a display-oriented `toString()` or a
-serialization function. The representation may be used for display,
-debugging, or as part of a block's hash input.
-
-If the representation is used for hashing, it must be deterministic and
-unambiguous. For example, field boundaries must be clear so different
-field combinations cannot accidentally produce the same serialized text.
+**Exact deterministic format:**
+```text
+<transactionId>:<sender>:<receiver>:<amount>:<timestamp>
+```
+Fields are colon-separated (`:`) in fixed order (`transactionId:sender:receiver:amount:timestamp`). `Block::calculateHash()` uses this deterministic string when computing block SHA-256 digests.
 
 ### Constructors, destructors, and other helpers
 

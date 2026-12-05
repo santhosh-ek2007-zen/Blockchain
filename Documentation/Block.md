@@ -142,20 +142,15 @@ contents as immutable.
 
 ### 4.3 `calculateHash()`
 
-**Responsibility:** Calculate the block's SHA-256 hash from its
-canonical representation.
+**Declaration:** `std::string calculateHash() const;`
 
-The function should:
+Serializes the block fields in canonical pipe-delimited (`|`) order, excluding `hash`:
 
-1.  Represent the relevant block fields in a fixed order.
-2.  Serialize the transactions deterministically and unambiguously.
-3.  Exclude the block's own stored `hash` from the hash input.
-4.  Pass the resulting input to `HashUtil`.
-5.  Return or store the calculated digest according to the actual
-    function signature.
+```text
+<index>|<timestamp>|<previousHash>|<transactions.size()>|<tx_0.toString()>|<tx_1.toString()>|...
+```
 
-A block hash is only reliable for comparison when the same logical data
-produces the same serialized input.
+Passes the serialized string to `HashUtil::sha256()`. There is **no fallback hash** (`std::hash` is not used). If OpenSSL fails to compute the digest, `calculateHash()` throws `HashComputationError` (from `HashUtil.h`).
 
 ### 4.4 `getHash()`
 
@@ -173,11 +168,9 @@ consistent.
 
 ### 4.6 `getTransactions()`
 
-**Responsibility:** Provide access to the transactions contained in the
-block.
+**Declaration:** `const std::vector<Transaction>& getTransactions() const;`
 
-Prefer read-only access for committed blocks so callers cannot silently
-alter their transaction contents.
+Returns a read-only reference to the block's ordered transaction vector without copying.
 
 ### 4.7 `getIndex()`
 

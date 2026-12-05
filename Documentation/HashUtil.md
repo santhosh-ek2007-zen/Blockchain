@@ -77,7 +77,19 @@ unnecessary mutable state.
 **Declaration**
 
 ``` cpp
-std::string sha256(const std::string& input) const;
+bool sha256(
+    const std::string& input,
+    std::string& output,
+    std::string& errorMessage
+) const;
+```
+
+Also declared in `include/HashUtil.h`:
+```cpp
+class HashComputationError : public std::runtime_error {
+public:
+    explicit HashComputationError(const std::string& msg) : std::runtime_error(msg) {}
+};
 ```
 
   -----------------------------------------------------------------------
@@ -85,16 +97,14 @@ std::string sha256(const std::string& input) const;
   ----------------------------------- -----------------------------------
   Access                              Public
 
-  Return type                         `std::string`
+  Return type                         `bool` (`true` on success, `false` on failure)
 
-  Parameter                           `const std::string& input`
+  Parameters                          `const std::string& input`, `std::string& output`, `std::string& errorMessage`
 
   `const` member function             Does not modify the `HashUtil`
                                       object's state
 
-  Main responsibility                 Calculate the SHA-256 digest of the
-                                      supplied input and return it as
-                                      hexadecimal text
+  Main responsibility                 Calculate the SHA-256 digest of `input` into `output` (64 lowercase hex chars) and populate `errorMessage` on OpenSSL failure
   -----------------------------------------------------------------------
 
 #### Responsibilities
@@ -104,8 +114,7 @@ std::string sha256(const std::string& input) const;
 3.  Check whether the required OpenSSL operations succeed.
 4.  Convert the raw digest bytes into lowercase hexadecimal characters.
 5.  Return the resulting digest as a `std::string`.
-6.  Report a hashing/context failure using `std::runtime_error`, as
-    implemented by this class.
+6.  Return `false` and set `errorMessage` if OpenSSL context creation or digest steps fail. Callers such as `Block::calculateHash()` throw `HashComputationError(errorMessage)` when `sha256()` returns `false`.
 
 SHA-256 produces a 256-bit digest. When represented as hexadecimal, that
 digest is **64 hexadecimal characters** long.
@@ -170,7 +179,11 @@ string to hash.
 
 ``` cpp
 HashUtil hasher;
-std::string digest = hasher.sha256("abc");
+std::string digest;
+std::string errorMessage;
+if (!hasher.sha256("abc", digest, errorMessage)) {
+    throw HashComputationError(errorMessage);
+}
 ```
 
 The variable `digest` receives the SHA-256 digest as hexadecimal text.
@@ -200,8 +213,7 @@ a deterministic order and pass that representation to `sha256()`.
     to `HashUtil`.
 -   **Do not implement SHA-256 manually for this project:** use the
     OpenSSL implementation.
--   **Handle failures:** the implementation reports hashing/context
-    failures using `std::runtime_error`.
+-   **Handle failures:** `sha256()` returns `false` and populates `errorMessage` on OpenSSL failure; `HashComputationError` (deriving from `std::runtime_error`) is provided in `HashUtil.h` for callers such as `Block::calculateHash()`.
 -   **Hashing is not encryption:** SHA-256 does not provide a way to
     recover the original input from the digest.
 -   **A hash alone does not prove authenticity:** hashing does not

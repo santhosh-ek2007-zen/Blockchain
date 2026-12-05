@@ -46,6 +46,12 @@ public:
                                          std::int64_t amount,
                                          const std::string& explanation);
 
+    static void displayTransactionResult(RiskDecision decision,
+                                         const std::string& sender,
+                                         const std::string& receiver,
+                                         std::int64_t amount,
+                                         const std::string& explanation);
+
     static void displayBlockCreationResult(bool success,
                                            std::size_t index,
                                            const std::string& prevHash,

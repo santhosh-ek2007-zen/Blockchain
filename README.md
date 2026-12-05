@@ -1,183 +1,157 @@
 # Design and Implementation of Blockchain
 
-*A modular, transaction-based blockchain simulator built with C++ and Object-Oriented Programming.*
+*A modular, transaction-based blockchain simulator and rule-based transaction risk monitor built with C++17 and Object-Oriented Programming.*
 
 ## 1. Overview
 
-This project implements the fundamental concepts of blockchain technology using C++. It demonstrates how transactions are created, grouped into blocks, linked using SHA-256 cryptographic hashes, and validated to detect modifications to the blockchain.
+This project implements fundamental blockchain concepts in C++17 alongside a deterministic, rule-based **Transaction Risk Monitoring and Review System**. It demonstrates how accounts are explicitly initialized, how transactions are validated and risk-scored (`APPROVED`, `FLAGGED`, or `REJECTED`), how approved transactions are grouped into blocks linked with OpenSSL SHA-256 cryptographic hashes, and how chain validation detects tampering.
 
-The project follows an object-oriented architecture that separates transaction management, block creation, blockchain operations, and cryptographic hashing into individual components.
-
-It is designed as an educational, single-process blockchain simulator.
+It is designed as an educational, single-process blockchain simulator. The risk monitor uses deterministic demonstration rules and is **not** production fraud detection; transactions exceeding the flag threshold are **flagged for review**.
 
 ## 2. Features
 
-- **Transaction Management:** Represents transfers between accounts.
-- **Block Creation:** Groups multiple transactions into a block.
-- **SHA-256 Hashing:** Generates cryptographic hashes for blocks.
-- **Block Linking:** Connects consecutive blocks using previous-block hashes.
-- **Blockchain Validation:** Detects altered block contents and broken hash links.
-- **Account Balance Management:** Tracks account balances and validates transfers.
-- **Pending Transactions:** Maintains transactions awaiting inclusion in a block.
-- **Object-Oriented Design:** Organizes functionality into modular C++ classes.
+- **Explicit Account Management:** Accounts must be created explicitly (`createAccount()`); neither transfers nor balance queries implicitly create or fund accounts.
+- **Transaction Management:** Represents transfers between existing accounts with `std::int64_t` integer units and Unix-second timestamps.
+- **Rule-Based Risk Monitoring:** Scores valid transactions using `AmountRule`, `VelocityRule`, and `RecipientRule` via `RiskEngine` before entering the pending pool.
+- **Flagged Review Queue:** Holds transactions flagged for review separately from `pendingTransactions`; flagged transactions are never mined unless manually approved (with fund revalidation) or explicitly rejected.
+- **Configurable Thresholds & Watchlist:** `RiskConfig` and atomic `setRiskConfig()` allow runtime tuning of rule thresholds, scores, and recipient watchlists.
+- **Block Creation & SHA-256 Hashing:** Groups approved pending transactions into blocks and computes SHA-256 digests through OpenSSL (`HashUtil`).
+- **Blockchain Validation & Tampering Demo:** Verifies block hashes, consecutive indexes, and previous-hash links, and demonstrates hash mismatch on isolated block copies.
+- **Object-Oriented & Generic C++ Utilities:** Demonstrates inheritance/polymorphism (`RiskRule`), operator overloading with overflow/underflow checks (`Money`), templates (`filterRecords`), and typed exceptions (`HashComputationError`, `InvalidRiskConfiguration`, `RiskEvaluationError`).
 
 ## 3. Technology Stack
 
-- **Programming Language:** C++
+- **Programming Language:** C++17
 - **Programming Paradigm:** Object-Oriented Programming (OOP)
 - **Cryptographic Algorithm:** SHA-256
-- **Cryptographic Library:** OpenSSL
-- **Compiler:** GCC / G++
+- **Cryptographic Library:** OpenSSL (`-lcrypto`)
+- **Compiler:** GCC / G++ (MSYS2 UCRT64 / MinGW-w64)
 - **Version Control:** Git
-- **Repository Hosting:** GitHub
 
 ## 4. Architecture / Project Structure
-
-The project separates header files, source files, and the main application entry point.
 
 ```text
 Blockchain/
 ├── include/
-│   ├── Transaction.h
+│   ├── AmountRule.h
 │   ├── Block.h
 │   ├── Blockchain.h
-│   └── HashUtil.h
+│   ├── HashUtil.h
+│   ├── Money.h
+│   ├── RecipientRule.h
+│   ├── RiskContext.h
+│   ├── RiskEngine.h
+│   ├── RiskExceptions.h
+│   ├── RiskReport.h
+│   ├── RiskRule.h
+│   ├── TerminalUI.h
+│   ├── Transaction.h
+│   ├── TransactionUtils.h
+│   └── VelocityRule.h
 ├── src/
-│   ├── Transaction.cpp
+│   ├── AmountRule.cpp
 │   ├── Block.cpp
 │   ├── Blockchain.cpp
-│   └── HashUtil.cpp
+│   ├── HashUtil.cpp
+│   ├── Money.cpp
+│   ├── RecipientRule.cpp
+│   ├── RiskEngine.cpp
+│   ├── RiskReport.cpp
+│   ├── TerminalUI.cpp
+│   ├── Transaction.cpp
+│   └── VelocityRule.cpp
+├── tests/
+│   ├── test_framework.h
+│   ├── run_all.sh
+│   ├── transaction_tests.cpp
+│   ├── block_tests.cpp
+│   ├── blockchain_tests.cpp
+│   ├── risk_engine_tests.cpp
+│   ├── money_tests.cpp
+│   └── transaction_utils_tests.cpp
+├── Documentation/
+│   ├── Transaction.md
+│   ├── Block.md
+│   ├── Blockchain.md
+│   ├── HashUtil.md
+│   ├── RiskMonitoring.md
+│   ├── BASELINE.md
+│   └── SPEC_DEVIATIONS.md
 ├── main.cpp
 └── README.md
 ```
 
 ### Core Components
 
-- **Transaction:** Represents a transfer between two accounts and handles basic transaction validation.
-- **Block:** Stores transactions, block metadata, the previous block's hash, and its own hash.
-- **Blockchain:** Manages committed blocks, pending transactions, account balances, block creation, and chain validation.
-- **HashUtil:** Provides SHA-256 hashing functionality using OpenSSL.
-- **main.cpp:** Provides the console interface through which users interact with the blockchain.
-
-Header files (`.h`) contain class declarations, while source files (`.cpp`) contain their implementations.
+- **Transaction:** Stores sender, receiver, `std::int64_t` amount, `std::int64_t` timestamp, and generated ID.
+- **Block:** Groups ordered transactions, links to the preceding block's hash, and computes SHA-256 digests via `HashUtil`.
+- **Blockchain:** Owns account balances, committed blocks, `pendingTransactions`, `flaggedTransactions`, `RiskEngine`, and `riskReports`.
+- **RiskEngine & Rules (`RiskRule`, `AmountRule`, `VelocityRule`, `RecipientRule`):** Evaluates transactions deterministically against `RiskConfig`.
+- **Money & TransactionUtils:** Provides overflow/underflow-checked integer currency (`Money`) and generic `filterRecords` template filtering.
+- **HashUtil:** Provides OpenSSL EVP SHA-256 hashing and `HashComputationError`.
+- **TerminalUI & `main.cpp`:** Console interface (`0`–`12` menu) for account creation, transaction submission, mining, inspection, review queue management, and risk configuration.
 
 ## 5. Prerequisites
 
-Before building the project, ensure the following tools are installed:
+- A C++17 compiler (`g++`)
+- Git
+- OpenSSL development libraries (`-lcrypto`)
 
-- A C++ compiler supporting C++17 or the standard configured for the project.
-- Git for cloning the repository.
-- OpenSSL development libraries for SHA-256 hashing.
-
-Verify that OpenSSL is installed and that its headers and libraries are accessible to the compiler.
-## 6.Installing OpenSSL for a C++ Blockchain Project on Windows
-
-## Step 1: Install MSYS2
-
-For a MinGW-based C++ project, MSYS2 is a convenient way to install OpenSSL and a compatible compiler toolchain.
+## 6. Installing OpenSSL for a C++ Blockchain Project on Windows (MSYS2)
 
 Official website: https://www.msys2.org/
 
-1. Download and install MSYS2 using the official installer.
-2. Keep the default installation directory, typically `C:\msys64`.
-3. Open the **MSYS2 MINGW64** terminal from the Start menu. Use the MINGW64 terminal rather than the plain MSYS terminal.
+1. Download and install MSYS2 (typically `C:\msys64`).
+2. Open the **MSYS2 UCRT64** (or MINGW64) terminal.
+3. Update MSYS2 packages:
+   ```bash
+   pacman -Syu
+   ```
+4. Install the compiler toolchain and OpenSSL (for UCRT64):
+   ```bash
+   pacman -S --needed mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-openssl
+   ```
+   *(Or `mingw-w64-x86_64-toolchain mingw-w64-x86_64-openssl` if using MINGW64.)*
+5. Verify installation:
+   ```bash
+   g++ --version
+   openssl version
+   ```
 
-## Step 2: Update MSYS2
+## 7. Build and Test Instructions
 
-In the MSYS2 MINGW64 terminal, run:
+### Build the Application
 
-```bash
-pacman -Syu
-```
-
-If the terminal asks you to close it, close it, reopen the MINGW64 terminal, and run the update command again if required.
-
-## Step 3: Install the compiler toolchain and OpenSSL
-
-Run:
-
-```bash
-pacman -S --needed mingw-w64-x86_64-toolchain mingw-w64-x86_64-openssl
-```
-
-Confirm the installation when prompted.
-
-This installs the MinGW-w64 compiler toolchain and the OpenSSL development package.
-
-## Step 4: Verify the installation
-
-Check the compiler:
+From the repository root using direct `g++`:
 
 ```bash
-g++ --version
+g++ -std=c++17 -Wall -Wextra -Iinclude main.cpp src/Transaction.cpp src/Block.cpp src/Blockchain.cpp src/HashUtil.cpp src/TerminalUI.cpp src/AmountRule.cpp src/VelocityRule.cpp src/RecipientRule.cpp src/RiskEngine.cpp src/RiskReport.cpp src/Money.cpp -o blockchain.exe -lcrypto
 ```
 
-Check the OpenSSL command-line tool:
+### Run the Application
 
-```bash
-openssl version
-```
-
-Check that the SHA header exists:
-
-```bash
-ls /mingw64/include/openssl/sha.h
-```
-
-## 7. Installation and Build Instructions
-
-### Step 1: Clone the repository
-
-```bash
-git clone https://github.com/santhosh-ek2007-zen/Blockchain
-cd Blockchain
-```
-
-### Step 2: Compile the project
-
-Using a GCC-compatible compiler with OpenSSL installed:
-
-```bash
-g++ -std=c++17 -Iinclude main.cpp src/Transaction.cpp src/Block.cpp src/Blockchain.cpp src/HashUtil.cpp -o blockchain -lcrypto
-```
-
-This command compiles the main application and its implementation files, includes the project headers, and links the OpenSSL cryptographic library.
-
-### Step 3: Run the application
-
-On Linux or macOS:
-
-```bash
-./blockchain
-```
-
-On Windows PowerShell:
-
+On Windows PowerShell (with MSYS2 toolchain on `PATH`):
 ```powershell
-.\\blockchain.exe
+.\blockchain.exe
 ```
 
-**Important:** These commands assume your files follow the directory structure shown above and that OpenSSL is correctly installed. Adjust the filenames, paths, and linking options if your actual setup differs.
+On Linux / macOS / MSYS2 bash:
+```bash
+./blockchain.exe
+```
 
-## 8. Limitations and Roadmap
+### Run the Test Suite
 
-### Current Limitations
+From MSYS2 bash:
+```bash
+bash tests/run_all.sh
+```
 
-- The blockchain operates as a single-process educational simulator.
-- Peer-to-peer networking between blockchain nodes is not implemented.
-- Distributed consensus mechanisms are not implemented.
-- Digital signatures and cryptographic transaction authorization are not implemented.
-- Persistent storage and recovery across application restarts may not be supported.
+This compiles and runs all six `tests/*_tests.cpp` suites (`transaction_tests`, `block_tests`, `blockchain_tests`, `risk_engine_tests`, `money_tests`, `transaction_utils_tests`) with `-std=c++17 -Wall -Wextra`.
 
-### Future Roadmap
+## 8. Limitations
 
-- Add persistent blockchain storage.
-- Implement digital signatures and transaction verification.
-- Explore consensus mechanisms.
-- Introduce communication between multiple blockchain nodes.
-- Improve transaction validation and ledger consistency.
-- Develop a graphical user interface.
-
-## 9. Project Status
-
-This project is under development as an educational implementation of blockchain fundamentals using C++ and Object-Oriented Programming.
+- **Single-process educational simulator:** No persistent storage across restarts.
+- **No networking or consensus:** Does not implement peer-to-peer nodes or proof-of-work/consensus protocols.
+- **No digital signatures or account authentication:** Account identifiers are plain strings without cryptographic key signing.
+- **Deterministic educational risk rules:** Default `RiskConfig` values are demonstration parameters, not production fraud detection.
