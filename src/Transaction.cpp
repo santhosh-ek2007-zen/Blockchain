@@ -57,8 +57,8 @@ int64_t Transaction::getAmount() const
     return amount;
 }
 
-int64_t Transaction::getTimestamp() const
-{               
+int64_t Transaction::getTimestamp() const 
+{
     return timestamp;
 }
 

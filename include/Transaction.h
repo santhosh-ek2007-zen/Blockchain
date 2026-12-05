@@ -10,7 +10,7 @@ class Transaction
     std::string sender; //account sending the funds
     std::string receiver; //account getting the funds
     std::int64_t amount; //transfer value
-    std::int64_t timestamp; //time when the transfer was created //time when the transfer was created
+    std::int64_t timestamp; //time when the transfer was created
     std::string transactionId; //unique identifier for this specific transaction
 
     public:
