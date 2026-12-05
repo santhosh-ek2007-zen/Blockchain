@@ -1,7 +1,13 @@
 #ifndef HASHUTIL_H
 #define HASHUTIL_H
 
+#include <stdexcept>
 #include <string>
+
+class HashComputationError : public std::runtime_error {
+public:
+    explicit HashComputationError(const std::string& msg) : std::runtime_error(msg) {}
+};
 
 class HashUtil
 {

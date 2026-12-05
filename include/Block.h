@@ -28,7 +28,7 @@ public:
     // Read-Only Accessors for chain validation
     std::string getHash() const;
     std::string getPreviousHash() const;
-    std::vector<Transaction> getTransactions() const;
+    const std::vector<Transaction>& getTransactions() const;
     std::size_t getIndex() const;
     std::int64_t getTimestamp() const;
 

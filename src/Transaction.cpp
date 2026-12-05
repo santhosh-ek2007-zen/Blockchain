@@ -4,11 +4,14 @@
 #include<sstream>
 using namespace std;
 
-Transaction::Transaction(const string &sender, const string &receiver, int64_t amount): sender(sender), receiver(receiver), amount(amount)
+Transaction::Transaction(const string &sender, const string &receiver, int64_t amount)
+    : Transaction(sender, receiver, amount, static_cast<int64_t>(time(nullptr)))
 {
-    //Converting Unix time to string
-    timestamp=static_cast<int64_t>(time(nullptr));
+}
 
+Transaction::Transaction(const string &sender, const string &receiver, int64_t amount, int64_t timestamp)
+    : sender(sender), receiver(receiver), amount(amount), timestamp(timestamp)
+{
     //Random number generator for the transactionId
     static random_device rd;  //getting a random seed from the hardware
     static mt19937_64 gen(rd());  //64 bit Mersenne Twister engine

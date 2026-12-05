@@ -15,8 +15,9 @@ class Transaction
 
     public:
 
-    //Constructor
+    //Constructors
     Transaction(const std::string &sender, const std::string &receiver, std::int64_t amount);
+    Transaction(const std::string &sender, const std::string &receiver, std::int64_t amount, std::int64_t timestamp);
 
     //Checking whether the transaction is valid or not
     bool isValid() const;

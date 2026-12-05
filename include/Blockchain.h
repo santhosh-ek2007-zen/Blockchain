@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include "Block.h"
+#include "HashUtil.h"
 #include "Transaction.h"
 
 class Blockchain {
@@ -33,10 +34,16 @@ public:
     bool isTransactionValid(const Transaction& transaction) const;
 
     // Mines pending transactions and updates confirmed balances.
-    bool minePendingTransactions();
+    bool minePendingTransactions(std::string* errorMessage = nullptr);
 
     // Checks block hashes, links, indexes, and transaction integrity.
     bool isChainValid() const;
+
+    // Account management (explicit only; never implicitly creates accounts).
+    bool createAccount(const std::string& name,
+                       std::int64_t initialBalance,
+                       std::string* errorMessage = nullptr);
+    bool accountExists(const std::string& name) const;
 
     // Returns the confirmed balance of an address.
     std::int64_t getBalance(const std::string& address) const;

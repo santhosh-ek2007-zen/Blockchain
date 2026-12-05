@@ -38,15 +38,13 @@ bool Blockchain::isTransactionValid(const Transaction& transaction) const {
         return false;
     }
 
-    // Find the sender's confirmed balance.
+    // Find the sender's confirmed balance (sender must already exist).
     auto senderIt = balances.find(sender);
-
-    // An address that is not present has a balance of zero.
-    std::int64_t senderBalance = 0;
-
-    if (senderIt != balances.end()) {
-        senderBalance = senderIt->second;
+    if (senderIt == balances.end()) {
+        return false;
     }
+
+    const std::int64_t senderBalance = senderIt->second;
 
     // A negative balance indicates an invalid ledger state.
     if (senderBalance < 0) {
@@ -90,14 +88,13 @@ bool Blockchain::isTransactionValid(const Transaction& transaction) const {
         return false;
     }
 
-    // Find the receiver's confirmed balance.
+    // Find the receiver's confirmed balance (receiver must already exist).
     auto receiverIt = balances.find(receiver);
-
-    std::int64_t receiverBalance = 0;
-
-    if (receiverIt != balances.end()) {
-        receiverBalance = receiverIt->second;
+    if (receiverIt == balances.end()) {
+        return false;
     }
+
+    const std::int64_t receiverBalance = receiverIt->second;
 
     // A negative receiver balance indicates an invalid ledger state.
     if (receiverBalance < 0) {
@@ -170,19 +167,28 @@ bool Blockchain::addTransaction(const Transaction& transaction) {
 }
 
 // Creates a block from the pending transactions and updates the ledger.
-bool Blockchain::minePendingTransactions() {
+bool Blockchain::minePendingTransactions(std::string* errorMessage) {
+    auto setError = [&](const std::string& msg) {
+        if (errorMessage != nullptr) {
+            *errorMessage = msg;
+        }
+    };
+
     // The chain must contain a genesis block.
     if (chain.empty()) {
+        setError("Blockchain has no genesis block.");
         return false;
     }
 
     // There is nothing to mine if no transactions are pending.
     if (pendingTransactions.empty()) {
+        setError("No pending transactions to mine.");
         return false;
     }
 
     // Ensure the pending transaction count fits in one block.
     if (pendingTransactions.size() > blockSize) {
+        setError("Pending transactions exceed block capacity.");
         return false;
     }
 
@@ -201,52 +207,52 @@ bool Blockchain::minePendingTransactions() {
 
         // Recheck basic transaction conditions before committing.
         if (sender.empty() || receiver.empty()) {
+            setError("Invalid transaction: empty sender or receiver.");
             return false;
         }
 
         if (sender == receiver || amount <= 0) {
+            setError("Invalid transaction: self-transfer or non-positive amount.");
             return false;
         }
 
         // Find the sender's balance in the temporary ledger.
         auto senderIt = updatedBalances.find(sender);
 
-        // The sender must have sufficient confirmed funds.
+        // The sender must exist and have sufficient confirmed funds.
         if (senderIt == updatedBalances.end()) {
+            setError("Sender account '" + sender + "' does not exist.");
             return false;
         }
 
         if (senderIt->second < amount) {
+            setError("Insufficient funds for sender '" + sender + "'.");
             return false;
         }
 
-        // Find the receiver's balance.
+        // Find the receiver's balance (receiver must already exist).
         auto receiverIt = updatedBalances.find(receiver);
-
-        std::int64_t receiverBalance = 0;
-
-        if (receiverIt != updatedBalances.end()) {
-            receiverBalance = receiverIt->second;
+        if (receiverIt == updatedBalances.end()) {
+            setError("Receiver account '" + receiver + "' does not exist.");
+            return false;
         }
+
+        const std::int64_t receiverBalance = receiverIt->second;
 
         // Do not allow negative balances or integer overflow.
         if (receiverBalance < 0) {
+            setError("Invalid negative balance for receiver '" + receiver + "'.");
             return false;
         }
 
         if (amount > maximum - receiverBalance) {
+            setError("Receiver balance overflow for '" + receiver + "'.");
             return false;
         }
 
         // Apply the transfer to the temporary ledger.
         senderIt->second -= amount;
-
-        // Insert a receiver entry if this address is new.
-        if (receiverIt == updatedBalances.end()) {
-            updatedBalances.emplace(receiver, amount);
-        } else {
-            receiverIt->second += amount;
-        }
+        receiverIt->second += amount;
     }
 
     // Get the last block to link the new block to it.
@@ -255,19 +261,25 @@ bool Blockchain::minePendingTransactions() {
     // Prevent the block index from overflowing.
     if (latestBlock.getIndex() ==
         std::numeric_limits<std::size_t>::max()) {
+        setError("Block index overflow.");
         return false;
     }
 
-    // Create the new block with the pending transactions.
-    Block newBlock(
-        latestBlock.getIndex() + 1,
-        pendingTransactions,
-        latestBlock.getHash()
-    );
+    // Create the new block with the pending transactions (computes SHA-256 hash).
+    // If hash computation fails, chain, balances, and pendingTransactions remain untouched.
+    try {
+        Block newBlock(
+            latestBlock.getIndex() + 1,
+            pendingTransactions,
+            latestBlock.getHash()
+        );
 
-    // Append the block before changing the actual ledger.
-    // If this operation fails, the balances remain unchanged.
-    chain.push_back(newBlock);
+        // Append the block before changing the actual ledger.
+        chain.push_back(std::move(newBlock));
+    } catch (const HashComputationError& e) {
+        setError(std::string("Block hash computation failed: ") + e.what());
+        return false;
+    }
 
     // Commit the updated ledger.
     balances.swap(updatedBalances);
@@ -296,36 +308,40 @@ bool Blockchain::isChainValid() const {
     }
 
     // Check every block in the chain.
-    for (std::size_t i = 0; i < chain.size(); ++i) {
-        const Block& currentBlock = chain[i];
+    try {
+        for (std::size_t i = 0; i < chain.size(); ++i) {
+            const Block& currentBlock = chain[i];
 
-        // Recalculate the hash and compare it with the stored hash.
-        if (currentBlock.getHash() != currentBlock.calculateHash()) {
-            return false;
+            // Recalculate the hash and compare it with the stored hash.
+            if (currentBlock.getHash() != currentBlock.calculateHash()) {
+                return false;
+            }
+
+            // The genesis block has no previous block to compare against.
+            if (i == 0) {
+                continue;
+            }
+
+            const Block& previousBlock = chain[i - 1];
+
+            // The current block must point to the previous block's hash.
+            if (currentBlock.getPreviousHash() != previousBlock.getHash()) {
+                return false;
+            }
+
+            // Prevent overflow before checking the consecutive index.
+            if (previousBlock.getIndex() ==
+                std::numeric_limits<std::size_t>::max()) {
+                return false;
+            }
+
+            // Block indexes must increase by exactly one.
+            if (currentBlock.getIndex() != previousBlock.getIndex() + 1) {
+                return false;
+            }
         }
-
-        // The genesis block has no previous block to compare against.
-        if (i == 0) {
-            continue;
-        }
-
-        const Block& previousBlock = chain[i - 1];
-
-        // The current block must point to the previous block's hash.
-        if (currentBlock.getPreviousHash() != previousBlock.getHash()) {
-            return false;
-        }
-
-        // Prevent overflow before checking the consecutive index.
-        if (previousBlock.getIndex() ==
-            std::numeric_limits<std::size_t>::max()) {
-            return false;
-        }
-
-        // Block indexes must increase by exactly one.
-        if (currentBlock.getIndex() != previousBlock.getIndex() + 1) {
-            return false;
-        }
+    } catch (const HashComputationError&) {
+        return false;
     }
 
     // All implemented structural checks passed.
@@ -362,10 +378,36 @@ const std::vector<Transaction>& Blockchain::getPendingTransactions() const {
     return pendingTransactions;
 }
 
-void Blockchain::initializeAccount(const std::string& account, long long amount) {
-    if (account.empty() || amount < 0) {
-        return;
+bool Blockchain::createAccount(const std::string& name,
+                               std::int64_t initialBalance,
+                               std::string* errorMessage) {
+    auto setError = [&](const std::string& msg) {
+        if (errorMessage != nullptr) {
+            *errorMessage = msg;
+        }
+    };
+
+    if (name.empty()) {
+        setError("Account name cannot be empty.");
+        return false;
     }
-    // Create the account only if it does not already exist.
-    balances.emplace(account, amount);
+    if (initialBalance < 0) {
+        setError("Initial balance cannot be negative.");
+        return false;
+    }
+    if (balances.find(name) != balances.end()) {
+        setError("Account '" + name + "' already exists.");
+        return false;
+    }
+
+    balances.emplace(name, initialBalance);
+    return true;
+}
+
+bool Blockchain::accountExists(const std::string& name) const {
+    return balances.find(name) != balances.end();
+}
+
+void Blockchain::initializeAccount(const std::string& account, long long amount) {
+    createAccount(account, static_cast<std::int64_t>(amount));
 }

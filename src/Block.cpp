@@ -1,9 +1,8 @@
 #include "../include/Block.h"
+#include "../include/HashUtil.h"
 
 #include <ctime>
-#include <iomanip>
 #include <sstream>
-#include <functional>
 
 // Constructor: Initializes index, timestamp, transactions, previousHash, and calculates the initial hash
 Block::Block(std::size_t index, const std::vector<Transaction>& transactions, const std::string& previousHash)
@@ -37,19 +36,13 @@ std::string Block::calculateHash() const {
 
     const std::string rawData = ss.str();
 
-    // -------------------------------------------------------------------------
-    // OPTION A: Once HashUtil is ready, uncomment this line and remove Option B:
-    // return HashUtil::sha256(rawData);
-    // -------------------------------------------------------------------------
-
-    // OPTION B: Temporary deterministic hex hash fallback (so it compiles without HashUtil)
-    std::size_t h1 = std::hash<std::string>{}(rawData);
-    std::size_t h2 = std::hash<std::string>{}(rawData + "salt_block_256");
-    std::stringstream hexStream;
-    hexStream << std::hex << std::setfill('0') 
-              << std::setw(16) << h1 
-              << std::setw(16) << h2;
-    return hexStream.str();
+    HashUtil hasher;
+    std::string digest;
+    std::string errorMessage;
+    if (!hasher.sha256(rawData, digest, errorMessage)) {
+        throw HashComputationError(errorMessage);
+    }
+    return digest;
 }
 
 // Read-Only Accessors
@@ -61,7 +54,7 @@ std::string Block::getPreviousHash() const {
     return previousHash;
 }
 
-std::vector<Transaction> Block::getTransactions() const {
+const std::vector<Transaction>& Block::getTransactions() const {
     return transactions;
 }
 

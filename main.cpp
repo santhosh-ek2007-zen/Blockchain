@@ -1,3 +1,4 @@
+#include <exception>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -5,6 +6,7 @@
 #include <cstdint>
 #include "include/Blockchain.h"
 #include "include/Block.h"
+#include "include/HashUtil.h"
 #include "include/Transaction.h"
 #include "include/TerminalUI.h"
 
@@ -90,9 +92,23 @@ void handleTransactionInput(Blockchain& blockchain) {
         return;
     }
 
-    // Give new accounts an initial balance of 100 coins.
-    blockchain.initializeAccount(sender, 100);
-    blockchain.initializeAccount(receiver, 100);
+    if (!blockchain.accountExists(sender)) {
+        TerminalUI::displayTransactionResult(
+            false, sender, receiver, amount,
+            "Sender account '" + sender + "' does not exist. Create accounts explicitly first."
+        );
+        TerminalUI::promptContinue();
+        return;
+    }
+
+    if (!blockchain.accountExists(receiver)) {
+        TerminalUI::displayTransactionResult(
+            false, sender, receiver, amount,
+            "Receiver account '" + receiver + "' does not exist. Create accounts explicitly first."
+        );
+        TerminalUI::promptContinue();
+        return;
+    }
 
     // Inspect available balance for diagnostic explanation if rejected
     std::int64_t senderBalance = blockchain.getBalance(sender);
@@ -148,8 +164,9 @@ void handleBlockCreation(Blockchain& blockchain) {
     }
 
     std::size_t pendingCount = pending.size();
+    std::string errorMessage;
 
-    if (blockchain.minePendingTransactions()) {
+    if (blockchain.minePendingTransactions(&errorMessage)) {
         const Block& latestBlock = blockchain.getLatestBlock();
         TerminalUI::displayBlockCreationResult(
             true,
@@ -163,7 +180,9 @@ void handleBlockCreation(Blockchain& blockchain) {
     } else {
         TerminalUI::displayBlockCreationResult(
             false, 0, "", "", 0,
-            "Block creation failed. Verify pending transaction batch integrity and capacity."
+            errorMessage.empty()
+                ? "Block creation failed. Verify pending transaction batch integrity and capacity."
+                : errorMessage
         );
     }
 
@@ -176,8 +195,8 @@ void handleChainDisplay(const Blockchain& blockchain) {
     TerminalUI::promptContinue();
 }
 
-// Query an account balance.
-void handleBalanceQuery(Blockchain& blockchain) {
+// Query an account balance without implicitly creating the account.
+void handleBalanceQuery(const Blockchain& blockchain) {
     std::string account;
 
     TerminalUI::printSection("CHECK ACCOUNT BALANCE");
@@ -192,7 +211,13 @@ void handleBalanceQuery(Blockchain& blockchain) {
         TerminalUI::promptContinue();
         return;
     }
-    blockchain.initializeAccount(account, 100);
+
+    if (!blockchain.accountExists(account)) {
+        TerminalUI::displayWarningMessage("Account '" + account + "' not found.");
+        TerminalUI::promptContinue();
+        return;
+    }
+
     std::int64_t confirmedBalance = blockchain.getBalance(account);
     std::int64_t pendingOutgoing = 0;
     std::int64_t pendingIncoming = 0;
@@ -237,6 +262,39 @@ void handleValidation(const Blockchain& blockchain) {
     TerminalUI::displayValidationResult(
         overallValid, chain.size(), genesisValid, hashesValid, linksValid, indexesValid
     );
+    TerminalUI::promptContinue();
+}
+
+// Explicitly create an account with an initial demo balance.
+void handleAccountCreation(Blockchain& blockchain) {
+    std::string name;
+    std::int64_t initialBalance = 0;
+    bool parseSuccess = false;
+
+    TerminalUI::printSection("CREATE ACCOUNT / INITIALIZE BALANCE");
+    std::cout << "  Enter account name     : ";
+    if (!std::getline(std::cin, name)) {
+        return;
+    }
+
+    if (!readIntegerInput("  Enter initial balance  : ", initialBalance, parseSuccess)) {
+        return;
+    }
+
+    if (!parseSuccess) {
+        TerminalUI::displayErrorMessage("Invalid balance format. Please enter a non-negative integer.");
+        TerminalUI::promptContinue();
+        return;
+    }
+
+    std::string errorMessage;
+    if (blockchain.createAccount(name, initialBalance, &errorMessage)) {
+        TerminalUI::displaySuccessMessage(
+            "Account '" + name + "' created with balance " + std::to_string(initialBalance) + "."
+        );
+    } else {
+        TerminalUI::displayErrorMessage(errorMessage);
+    }
     TerminalUI::promptContinue();
 }
 
@@ -307,54 +365,66 @@ int main() {
         std::int64_t choice = -1;
         bool parseSuccess = false;
 
-        if (!readIntegerInput("\n  Select operation [0-7]: ", choice, parseSuccess)) {
+        if (!readIntegerInput("\n  Select operation [0-8]: ", choice, parseSuccess)) {
             break;
         }
 
         if (!parseSuccess) {
-            TerminalUI::displayErrorMessage("Invalid input format. Please enter a whole number from 0 to 7.");
+            TerminalUI::displayErrorMessage("Invalid input format. Please enter a whole number from 0 to 8.");
             TerminalUI::promptContinue();
             continue;
         }
 
-        switch (choice) {
-            case 1:
-                handleTransactionInput(blockchain);
-                break;
+        try {
+            switch (choice) {
+                case 1:
+                    handleTransactionInput(blockchain);
+                    break;
 
-            case 2:
-                handleBlockCreation(blockchain);
-                break;
+                case 2:
+                    handleBlockCreation(blockchain);
+                    break;
 
-            case 3:
-                handleChainDisplay(blockchain);
-                break;
+                case 3:
+                    handleChainDisplay(blockchain);
+                    break;
 
-            case 4:
-                handleBalanceQuery(blockchain);
-                break;
+                case 4:
+                    handleBalanceQuery(blockchain);
+                    break;
 
-            case 5:
-                handleValidation(blockchain);
-                break;
+                case 5:
+                    handleValidation(blockchain);
+                    break;
 
-            case 6:
-                handleTamperingDemo(blockchain);
-                break;
+                case 6:
+                    handleTamperingDemo(blockchain);
+                    break;
 
-            case 7:
-                handlePendingTransactions(blockchain);
-                break;
+                case 7:
+                    handlePendingTransactions(blockchain);
+                    break;
 
-            case 0:
-                running = false;
-                TerminalUI::displayExitBanner();
-                break;
+                case 8:
+                    handleAccountCreation(blockchain);
+                    break;
 
-            default:
-                TerminalUI::displayErrorMessage("Invalid menu selection. Please choose an option between 0 and 7.");
-                TerminalUI::promptContinue();
-                break;
+                case 0:
+                    running = false;
+                    TerminalUI::displayExitBanner();
+                    break;
+
+                default:
+                    TerminalUI::displayErrorMessage("Invalid menu selection. Please choose an option between 0 and 8.");
+                    TerminalUI::promptContinue();
+                    break;
+            }
+        } catch (const HashComputationError& e) {
+            TerminalUI::displayErrorMessage(std::string("Cryptographic hashing error: ") + e.what());
+            TerminalUI::promptContinue();
+        } catch (const std::exception& e) {
+            TerminalUI::displayErrorMessage(std::string("Operation error: ") + e.what());
+            TerminalUI::promptContinue();
         }
     }
 

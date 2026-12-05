@@ -312,6 +312,7 @@ void TerminalUI::printDashboard(std::size_t totalBlocks,
         {"5", "Validate the blockchain integrity"},
         {"6", "Demonstrate hash changes after tampering"},
         {"7", "View pending transactions pool"},
+        {"8", "Create account / initialize demo balance"},
         {"0", "Exit simulator"}
     };
 
