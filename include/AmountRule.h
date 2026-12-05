@@ -21,6 +21,7 @@ public:
     std::string getName() const override;
 
     std::int64_t getThreshold() const;
+    int getRiskScore() const;
     void setThreshold(std::int64_t newThreshold);
 };
 
