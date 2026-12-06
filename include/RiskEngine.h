@@ -38,8 +38,6 @@ public:
     ~RiskEngine();
     void addRule(RiskRule* rule);
     void clearRules();
-    void clearRules();
-
     RiskAssessment evaluate(const Transaction& tx, const RiskContext& ctx) const;
 
     void setThresholds(int flagScore, int rejectScore);
