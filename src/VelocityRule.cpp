@@ -23,36 +23,41 @@ RuleResult VelocityRule::evaluate(const Transaction& tx, const RiskContext& cont
     RuleResult result;
     result.ruleName = getName();
 
-    const std::vector<Transaction> recentBySender = filterRecords(
-        context.recentTransactions,
-        [&](const Transaction& prior) {
+    std::vector<Transaction> recentBySender;
+
+        for (std::size_t i = 0; i < context.recentTransactions.size(); i++) {
+
+            const Transaction& prior = context.recentTransactions[i];
             if (prior.getSender() != tx.getSender()) {
-                return false;
+                continue;
             }
             const std::int64_t t = prior.getTimestamp();
             if (t > context.evaluationTime) {
-                return false;
+                continue;
             }
-            if (context.evaluationTime >= std::numeric_limits<std::int64_t>::min() + windowSeconds) {
-                return t > (context.evaluationTime - windowSeconds);
+            if (context.evaluationTime >=
+                std::numeric_limits<std::int64_t>::min() + windowSeconds) {
+                if (t > context.evaluationTime - windowSeconds) {
+                    recentBySender.push_back(prior);
+                }
             }
-            return true;
+            else {
+                recentBySender.push_back(prior);
+            }
         }
-    );
-
-    const std::size_t priorCount = recentBySender.size();
-    if (priorCount + 1 > maxTransactions) {
-        result.triggered = true;
-        result.score = riskScore;
-        result.reason = "Sender '" + tx.getSender() + "' submitted " +
-                        std::to_string(priorCount + 1) + " transactions within " +
-                        std::to_string(windowSeconds) + "s window (limit: " +
-                        std::to_string(maxTransactions) + ").";
-    } else {
-        result.triggered = false;
-        result.score = 0;
-        result.reason.clear();
-    }
+        const std::size_t priorCount = recentBySender.size();
+        if (priorCount + 1 > maxTransactions) {
+            result.triggered = true;
+            result.score = riskScore;
+            result.reason = "Sender '" + tx.getSender() + "' submitted " +
+                            std::to_string(priorCount + 1) + " transactions within " +
+                            std::to_string(windowSeconds) + "s window (limit: " +
+                            std::to_string(maxTransactions) + ").";
+        } else {
+            result.triggered = false;
+            result.score = 0;
+            result.reason.clear();
+        }
 
     return result;
 }

@@ -24,7 +24,7 @@ struct RiskConfig {
 
 class RiskEngine {
 private:
-    std::vector<std::shared_ptr<const RiskRule>> rules;
+    std::vector<RiskRule*> rules;
     int flagThreshold;
     int rejectThreshold;
 
@@ -35,7 +35,9 @@ public:
     // Constructs an engine with no rules and explicit thresholds (for custom rule setups).
     RiskEngine(int flagScore, int rejectScore);
 
-    void addRule(std::unique_ptr<RiskRule> rule);
+    ~RiskEngine();
+    void addRule(RiskRule* rule);
+    void clearRules();
     void clearRules();
 
     RiskAssessment evaluate(const Transaction& tx, const RiskContext& ctx) const;

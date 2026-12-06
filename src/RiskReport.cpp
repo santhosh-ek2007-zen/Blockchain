@@ -3,9 +3,7 @@
 #include <sstream>
 #include <utility>
 
-namespace {
-
-std::string decisionToString(RiskDecision decision) {
+static std::string decisionToString(RiskDecision decision) {
     switch (decision) {
         case RiskDecision::APPROVED:
             return "APPROVED";
@@ -17,10 +15,10 @@ std::string decisionToString(RiskDecision decision) {
     return "UNKNOWN";
 }
 
-} // namespace
-
 RiskReport::RiskReport(std::string transactionId, RiskAssessment assessment)
-    : transactionId(std::move(transactionId)), assessment(std::move(assessment)) {}
+    : transactionId(transactionId),
+      assessment(assessment) {
+}
 
 const std::string& RiskReport::getTransactionId() const {
     return transactionId;

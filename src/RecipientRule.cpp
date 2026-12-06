@@ -33,7 +33,7 @@ std::string RecipientRule::getName() const {
 }
 
 void RecipientRule::updateWatchlist(std::set<std::string> newWatchlist) {
-    watchlist = std::move(newWatchlist);
+    watchlist = newWatchlist;
 }
 
 void RecipientRule::addToWatchlist(const std::string& address) {

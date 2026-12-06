@@ -4,11 +4,17 @@
 #include <stdexcept>
 
 class InvalidRiskConfiguration : public std::runtime_error {
-    using std::runtime_error::runtime_error;
+public:
+    InvalidRiskConfiguration(const std::string& message)
+        : std::runtime_error(message) {
+    }
 };
 
 class RiskEvaluationError : public std::runtime_error {
-    using std::runtime_error::runtime_error;
+public:
+    RiskEvaluationError(const std::string& message)
+        : std::runtime_error(message) {
+    }
 };
 
 #endif

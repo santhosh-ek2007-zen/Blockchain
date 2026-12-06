@@ -11,9 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace {
-
-void validateThresholds(int flagScore, int rejectScore) {
+static void validateThresholds(int flagScore, int rejectScore) {
     if (flagScore < 0 || flagScore >= rejectScore) {
         throw InvalidRiskConfiguration(
             "Risk thresholds must satisfy 0 <= flagThreshold < rejectThreshold."
@@ -21,20 +19,33 @@ void validateThresholds(int flagScore, int rejectScore) {
     }
 }
 
-std::vector<std::shared_ptr<const RiskRule>> buildStandardRules(const RiskConfig& config) {
+static std::vector<RiskRule*> buildStandardRules(const RiskConfig& config) {
     validateThresholds(config.flagThreshold, config.rejectThreshold);
+    std::vector<RiskRule*> built;
+    try {
+        built.push_back(
+            new AmountRule(config.amountThreshold, config.amountScore)
+        );
+        built.push_back(
+            new VelocityRule(
+                config.velocityMax,
+                config.velocityWindowSecs,
+                config.velocityScore
+            )
+        );
+        built.push_back(
+            new RecipientRule(config.watchlist, config.recipientScore)
+        );
+    }
+    catch (...) {
+        for (std::size_t i = 0; i < built.size(); i++) {
+            delete built[i];
+        }
 
-    std::vector<std::shared_ptr<const RiskRule>> built;
-    built.reserve(3);
-    built.push_back(std::make_shared<AmountRule>(config.amountThreshold, config.amountScore));
-    built.push_back(std::make_shared<VelocityRule>(
-        config.velocityMax, config.velocityWindowSecs, config.velocityScore
-    ));
-    built.push_back(std::make_shared<RecipientRule>(config.watchlist, config.recipientScore));
+        throw;
+    }
     return built;
 }
-
-} // namespace
 
 RiskEngine::RiskEngine(const RiskConfig& config)
     : flagThreshold(config.flagThreshold), rejectThreshold(config.rejectThreshold) {
@@ -46,15 +57,22 @@ RiskEngine::RiskEngine(int flagScore, int rejectScore)
     validateThresholds(flagScore, rejectScore);
 }
 
-void RiskEngine::addRule(std::unique_ptr<RiskRule> rule) {
-    if (rule == nullptr) {
-        throw InvalidRiskConfiguration("Cannot add a null risk rule.");
-    }
-    rules.push_back(std::shared_ptr<const RiskRule>(std::move(rule)));
+RiskEngine::~RiskEngine() {
+    clearRules();
 }
 
 void RiskEngine::clearRules() {
+    for (std::size_t i = 0; i < rules.size(); i++) {
+        delete rules[i];
+    }
     rules.clear();
+}
+
+void RiskEngine::addRule(RiskRule* rule) {
+    if (rule == nullptr) {
+        throw InvalidRiskConfiguration("Cannot add a null risk rule.");
+    }
+    rules.push_back(rule);
 }
 
 RiskAssessment RiskEngine::evaluate(const Transaction& tx, const RiskContext& ctx) const {
@@ -71,10 +89,12 @@ RiskAssessment RiskEngine::evaluate(const Transaction& tx, const RiskContext& ct
         const std::string ruleName = rule->getName();
         RuleResult res;
         try {
-            res = rule->evaluate(tx, ctx);
-        } catch (const std::exception& e) {
+            res = rule->evaluate(tx,ctx);
+        } 
+        catch (const std::exception& e) {
             throw RiskEvaluationError("Rule '" + ruleName + "' failed: " + e.what());
-        } catch (...) {
+        } 
+        catch (...) {
             throw RiskEvaluationError("Rule '" + ruleName + "' failed with unknown error.");
         }
 
@@ -87,7 +107,8 @@ RiskAssessment RiskEngine::evaluate(const Transaction& tx, const RiskContext& ct
             } else {
                 totalScore += res.score;
             }
-        } else {
+        } 
+        else {
             res.score = 0;
         }
 
@@ -113,8 +134,9 @@ void RiskEngine::setThresholds(int flagScore, int rejectScore) {
 }
 
 void RiskEngine::reconfigure(const RiskConfig& config) {
-    std::vector<std::shared_ptr<const RiskRule>> nextRules = buildStandardRules(config);
-    rules = std::move(nextRules);
+    std::vector<RiskRule*> nextRules = buildStandardRules(config);
+    clearRules();
+    rules = nextRules;
     flagThreshold = config.flagThreshold;
     rejectThreshold = config.rejectThreshold;
 }

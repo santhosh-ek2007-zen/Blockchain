@@ -29,7 +29,8 @@ class RiskRule {
 public:
     virtual RuleResult evaluate(const Transaction& tx, const RiskContext& context) const = 0;
     virtual std::string getName() const = 0;
-    virtual ~RiskRule() = default;
+    virtual ~RiskRule() {
+    };
 };
 
 #endif
