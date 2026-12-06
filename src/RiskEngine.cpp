@@ -6,9 +6,7 @@
 
 #include <exception>
 #include <limits>
-#include <memory>
 #include <string>
-#include <utility>
 #include <vector>
 
 static void validateThresholds(int flagScore, int rejectScore) {
@@ -72,7 +70,13 @@ void RiskEngine::addRule(RiskRule* rule) {
     if (rule == nullptr) {
         throw InvalidRiskConfiguration("Cannot add a null risk rule.");
     }
-    rules.push_back(rule);
+    try {
+        rules.push_back(rule);
+    }
+    catch (...) {
+        delete rule;
+        throw;
+    }
 }
 
 RiskAssessment RiskEngine::evaluate(const Transaction& tx, const RiskContext& ctx) const {
@@ -112,7 +116,7 @@ RiskAssessment RiskEngine::evaluate(const Transaction& tx, const RiskContext& ct
             res.score = 0;
         }
 
-        assessment.ruleResults.push_back(std::move(res));
+        assessment.ruleResults.push_back(res);
     }
 
     assessment.totalScore = totalScore;
@@ -134,9 +138,14 @@ void RiskEngine::setThresholds(int flagScore, int rejectScore) {
 }
 
 void RiskEngine::reconfigure(const RiskConfig& config) {
+    // Build the new rules before deleting the existing rules.
     std::vector<RiskRule*> nextRules = buildStandardRules(config);
-    clearRules();
-    rules = nextRules;
+    // Exchange ownership of the two vectors.
+    rules.swap(nextRules);
+    // nextRules now contains the old rules.
+    for (std::size_t i = 0; i < nextRules.size(); i++) {
+        delete nextRules[i];
+    }
     flagThreshold = config.flagThreshold;
     rejectThreshold = config.rejectThreshold;
 }

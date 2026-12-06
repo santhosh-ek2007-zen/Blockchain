@@ -27,6 +27,8 @@ private:
     std::vector<RiskRule*> rules;
     int flagThreshold;
     int rejectThreshold;
+    RiskEngine(const RiskEngine& other);
+    RiskEngine& operator=(const RiskEngine& other);
 
 public:
     // Builds the three standard rules from the supplied RiskConfig.
@@ -36,6 +38,7 @@ public:
     RiskEngine(int flagScore, int rejectScore);
 
     ~RiskEngine();
+    // Takes ownership of the dynamically allocated rule.
     void addRule(RiskRule* rule);
     void clearRules();
     RiskAssessment evaluate(const Transaction& tx, const RiskContext& ctx) const;

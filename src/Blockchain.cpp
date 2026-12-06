@@ -8,23 +8,30 @@
 #include <utility>
 #include <vector>
 
-namespace {
 
-std::string joinTriggeredReasons(const RiskAssessment& assessment) {
+static void setErrorMessage(
+    std::string* errorMessage,
+    const std::string& message
+) {
+    if (errorMessage != nullptr) {
+        *errorMessage = message;
+    }
+}
+static std::string joinTriggeredReasons(
+    const RiskAssessment& assessment
+) {
     std::string joined;
-    for (const RuleResult& res : assessment.ruleResults) {
-        if (res.triggered) {
+    for (std::size_t i = 0; i < assessment.ruleResults.size(); i++) {
+        const RuleResult& result = assessment.ruleResults[i];
+        if (result.triggered) {
             if (!joined.empty()) {
                 joined += "; ";
             }
-            joined += res.ruleName + ": " + res.reason;
+            joined += result.ruleName + ": " + result.reason;
         }
     }
     return joined;
 }
-
-} // namespace
-
 // Creates the blockchain and adds the genesis block.
 Blockchain::Blockchain(const RiskConfig& config)
     : blockSize(10), riskConfig(config), riskEngine(config) {
@@ -272,27 +279,21 @@ bool Blockchain::addTransaction(const Transaction& transaction) {
 
 // Creates a block from the pending transactions and updates the ledger.
 bool Blockchain::minePendingTransactions(std::string* errorMessage) {
-    auto setError = [&](const std::string& msg) {
-        if (errorMessage != nullptr) {
-            *errorMessage = msg;
-        }
-    };
-
     // The chain must contain a genesis block.
     if (chain.empty()) {
-        setError("Blockchain has no genesis block.");
+        setErrorMessage(errorMessage, "Blockchain has no genesis block.");
         return false;
     }
 
     // There is nothing to mine if no transactions are pending.
     if (pendingTransactions.empty()) {
-        setError("No pending transactions to mine.");
+        setErrorMessage(errorMessage, "No pending transactions to mine.");
         return false;
     }
 
     // Ensure the pending transaction count fits in one block.
     if (pendingTransactions.size() > blockSize) {
-        setError("Pending transactions exceed block capacity.");
+        setErrorMessage(errorMessage, "Pending transactions exceed block capacity.");
         return false;
     }
 
@@ -311,12 +312,12 @@ bool Blockchain::minePendingTransactions(std::string* errorMessage) {
 
         // Recheck basic transaction conditions before committing.
         if (sender.empty() || receiver.empty()) {
-            setError("Invalid transaction: empty sender or receiver.");
+            setErrorMessage(errorMessage, "Invalid transaction: empty sender or receiver.");
             return false;
         }
 
         if (sender == receiver || amount <= 0) {
-            setError("Invalid transaction: self-transfer or non-positive amount.");
+            setErrorMessage(errorMessage, "Invalid transaction: self-transfer or non-positive amount.");
             return false;
         }
 
@@ -325,19 +326,19 @@ bool Blockchain::minePendingTransactions(std::string* errorMessage) {
 
         // The sender must exist and have sufficient confirmed funds.
         if (senderIt == updatedBalances.end()) {
-            setError("Sender account '" + sender + "' does not exist.");
+            setErrorMessage(errorMessage, "Sender account '" + sender + "' does not exist.");
             return false;
         }
 
         if (senderIt->second < amount) {
-            setError("Insufficient funds for sender '" + sender + "'.");
+            setErrorMessage(errorMessage, "Insufficient funds for sender '" + sender + "'.");
             return false;
         }
 
         // Find the receiver's balance (receiver must already exist).
         auto receiverIt = updatedBalances.find(receiver);
         if (receiverIt == updatedBalances.end()) {
-            setError("Receiver account '" + receiver + "' does not exist.");
+            setErrorMessage(errorMessage, "Receiver account '" + receiver + "' does not exist.");
             return false;
         }
 
@@ -345,12 +346,12 @@ bool Blockchain::minePendingTransactions(std::string* errorMessage) {
 
         // Do not allow negative balances or integer overflow.
         if (receiverBalance < 0) {
-            setError("Invalid negative balance for receiver '" + receiver + "'.");
+            setErrorMessage(errorMessage, "Invalid negative balance for receiver '" + receiver + "'.");
             return false;
         }
 
         if (amount > maximum - receiverBalance) {
-            setError("Receiver balance overflow for '" + receiver + "'.");
+            setErrorMessage(errorMessage, "Receiver balance overflow for '" + receiver + "'.");
             return false;
         }
 
@@ -365,7 +366,7 @@ bool Blockchain::minePendingTransactions(std::string* errorMessage) {
     // Prevent the block index from overflowing.
     if (latestBlock.getIndex() ==
         std::numeric_limits<std::size_t>::max()) {
-        setError("Block index overflow.");
+        setErrorMessage(errorMessage, "Block index overflow.");
         return false;
     }
 
@@ -381,7 +382,7 @@ bool Blockchain::minePendingTransactions(std::string* errorMessage) {
         // Append the block before changing the actual ledger.
         chain.push_back(std::move(newBlock));
     } catch (const HashComputationError& e) {
-        setError(std::string("Block hash computation failed: ") + e.what());
+        setErrorMessage(errorMessage, std::string("Block hash computation failed: ") + e.what());
         return false;
     }
 
@@ -487,27 +488,21 @@ const std::vector<Transaction>& Blockchain::getFlaggedTransactions() const {
 }
 
 bool Blockchain::approveFlaggedTransaction(const std::string& id, std::string* errorMessage) {
-    auto setError = [&](const std::string& msg) {
-        if (errorMessage != nullptr) {
-            *errorMessage = msg;
-        }
-    };
-
     auto it = std::find_if(flaggedTransactions.begin(), flaggedTransactions.end(),
                            [&](const Transaction& tx) { return tx.getTransactionId() == id; });
     if (it == flaggedTransactions.end()) {
-        setError("Flagged transaction '" + id + "' not found.");
+        setErrorMessage(errorMessage, "Flagged transaction '" + id + "' not found.");
         return false;
     }
 
     if (blockSize == 0 || pendingTransactions.size() >= blockSize) {
-        setError("Pending transaction pool is at capacity (" + std::to_string(blockSize) +
+        setErrorMessage(errorMessage, "Pending transaction pool is at capacity (" + std::to_string(blockSize) +
                  "). Mine pending transactions first.");
         return false;
     }
 
     if (!isTransactionValid(*it)) {
-        setError("Cannot approve flagged transaction '" + id +
+        setErrorMessage(errorMessage, "Cannot approve flagged transaction '" + id +
                  "': sender funds or validation checks failed under current ledger state.");
         return false;
     }
@@ -518,16 +513,10 @@ bool Blockchain::approveFlaggedTransaction(const std::string& id, std::string* e
 }
 
 bool Blockchain::rejectFlaggedTransaction(const std::string& id, std::string* errorMessage) {
-    auto setError = [&](const std::string& msg) {
-        if (errorMessage != nullptr) {
-            *errorMessage = msg;
-        }
-    };
-
     auto it = std::find_if(flaggedTransactions.begin(), flaggedTransactions.end(),
                            [&](const Transaction& tx) { return tx.getTransactionId() == id; });
     if (it == flaggedTransactions.end()) {
-        setError("Flagged transaction '" + id + "' not found.");
+        setErrorMessage(errorMessage, "Flagged transaction '" + id + "' not found.");
         return false;
     }
 
@@ -555,22 +544,16 @@ std::size_t Blockchain::getBlockSize() const {
 bool Blockchain::createAccount(const std::string& name,
                                std::int64_t initialBalance,
                                std::string* errorMessage) {
-    auto setError = [&](const std::string& msg) {
-        if (errorMessage != nullptr) {
-            *errorMessage = msg;
-        }
-    };
-
     if (name.empty()) {
-        setError("Account name cannot be empty.");
+        setErrorMessage(errorMessage, "Account name cannot be empty.");
         return false;
     }
     if (initialBalance < 0) {
-        setError("Initial balance cannot be negative.");
+        setErrorMessage(errorMessage, "Initial balance cannot be negative.");
         return false;
     }
     if (balances.find(name) != balances.end()) {
-        setError("Account '" + name + "' already exists.");
+        setErrorMessage(errorMessage, "Account '" + name + "' already exists.");
         return false;
     }
 
