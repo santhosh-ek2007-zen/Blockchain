@@ -13,6 +13,39 @@ This is our End-Semester Group Project for Object Oriented Programming at IIIT D
  
 This is an educational single-process simulator. The risk rules are simple demo rules and not real fraud detection.
  
+## Mid-Semester and End-Semester Versions
+ 
+The project was built in two phases.
+ 
+### Mid-Semester Version (core blockchain)
+ 
+We built the basic blockchain first, using four classes: `Transaction`, `Block`, `Blockchain` and `HashUtil`.
+ 
+- Transactions between two accounts with sender, receiver, amount, timestamp and ID
+- Basic validation: both accounts must exist and be different, amount must be positive, and the sender must have enough balance after counting pending outgoing transactions
+- Pending pool that stores valid transactions until a block is created
+- Block creation with index, timestamp, transactions, previous hash and its own SHA-256 hash (OpenSSL EVP)
+- Blockchain validation: indexes, stored hashes and previous-hash links
+- Tampering demo on an isolated copy of a block
+ 
+### End-Semester Version (risk monitoring)
+ 
+We added a separate risk monitoring subsystem without changing the ledger logic. `Blockchain` just hands every valid transaction to `RiskEngine`.
+ 
+- `RiskRule` abstract class with `AmountRule`, `VelocityRule` and `RecipientRule`
+- `RiskEngine` that runs all rules, adds up the score and decides Approved, Flagged or Rejected
+- `RiskContext` and `RiskReport` for transaction history and storing results
+- Separate flagged queue with manual approve (revalidated first) and manual reject
+- `RiskConfig` so thresholds and the watchlist can be changed at runtime, with validation
+- `Money` class (operator overloading), `filterRecords` template and custom exceptions
+- Console menu extended with options 8 to 12 for pending, flagged, review, reports and configuration
+ 
+| | Mid-Semester | End-Semester |
+|---|---|---|
+| Classes | `Transaction`, `Block`, `Blockchain`, `HashUtil` | Added `RiskRule`, 3 rule classes, `RiskEngine`, `RiskContext`, `RiskReport`, `Money`, `TransactionUtils`, exceptions |
+| Transaction path | Validate, then pending pool | Validate, risk assessment, then pending pool / flagged queue / rejected |
+| OOP focus | Classes, encapsulation, composition | Inheritance, polymorphism, dynamic memory, operator overloading, templates, exceptions |
+ 
 ## Features
  
 - Explicit account creation (transfers and balance queries never create accounts)
@@ -228,17 +261,89 @@ If you get `openssl/evp.h: No such file or directory` or `cannot find -lcrypto`,
  
 ## OOP Concepts Used
  
-| Concept | Where |
-|---------|-------|
-| Encapsulation | Private data in `Money` and `Blockchain` |
-| Abstraction | `RiskRule` interface, `HashUtil` |
-| Inheritance | The three rules derive from `RiskRule`; custom exceptions derive from `std::runtime_error` |
-| Polymorphism | `RiskEngine` calls `evaluate()` through `RiskRule` pointers |
-| Composition | `Block` has `Transaction`s, `Blockchain` has a `RiskEngine` |
-| Dynamic memory | `RiskEngine` creates rules with `new` and deletes them in `clearRules()` |
-| Operator overloading | `Money` (`+`, `-`, comparisons, `<<`) |
-| Exception handling | `InvalidRiskConfiguration`, `RiskEvaluationError`, `HashComputationError` |
-| Templates | `filterRecords` in `TransactionUtils.h` |
+This is how each OOP concept was mapped to our project.
+ 
+### Classes and Objects
+The system is split into classes where each one has one job: `Transaction` (a transfer), `Block` (a group of transactions), `Blockchain` (the whole ledger), `RiskEngine` (risk evaluation), `Money` (a monetary value) and the three rule classes. At runtime a `Blockchain` object works with `Transaction` objects and calls the `RiskEngine` to check them.
+ 
+### Encapsulation
+Data members are private and accessed only through public functions. `Money` keeps its value in a private `minorUnits` and exposes it through `getMinorUnits()` and the overloaded operators. `Blockchain` keeps its chain, pending and flagged queues, balances and risk reports private, so rules like "pending outflows never exceed the sender's balance" are enforced inside the class.
+ 
+```cpp
+class Money {
+private:
+    std::int64_t minorUnits;
+public:
+    std::int64_t getMinorUnits() const;
+    Money operator+(const Money& other) const;
+    Money operator-(const Money& other) const;
+};
+```
+ 
+### Abstraction
+`RiskRule` gives one interface for all rules, so `RiskEngine` does not need to know how each rule works inside. `HashUtil` hides the OpenSSL code behind a simple hash function. The menu also hides the internals, the user only picks operations like "submit transaction" or "mine".
+ 
+### Inheritance
+`AmountRule`, `VelocityRule` and `RecipientRule` inherit from `RiskRule`. Each one keeps its own data (amount threshold, max count and time window, watchlist). The custom exceptions `InvalidRiskConfiguration` and `RiskEvaluationError` inherit from `std::runtime_error`.
+ 
+### Runtime Polymorphism
+`RiskRule` has pure virtual functions that every rule overrides.
+ 
+```cpp
+virtual RuleResult evaluate(const Transaction& tx, const RiskContext& context) const = 0;
+virtual std::string getName() const = 0;
+```
+ 
+`RiskEngine` stores `RiskRule` pointers and calls them in a loop, so the correct rule runs at runtime.
+ 
+```cpp
+for (const auto& rule : rules) {
+    RuleResult result = rule->evaluate(tx, ctx);
+}
+```
+ 
+New rules can be added by deriving a new class, without changing `RiskEngine`.
+ 
+### Composition
+`Block` contains a collection of `Transaction` objects. `Blockchain` contains a `RiskEngine` and collections of `Block` and `Transaction` objects.
+ 
+### Dynamic Memory Allocation
+`RiskEngine` creates the rule objects with `new` and stores them as `RiskRule` pointers. They are deleted in `clearRules()` when the engine is destroyed or reconfigured. Copy construction and copy assignment are disabled so the raw pointers are never copied by mistake. If building the new rule set fails halfway, the rules already created are deleted.
+ 
+```cpp
+built.push_back(new AmountRule(config.amountThreshold, config.amountScore));
+```
+ 
+### Operator Overloading
+`Money` overloads `+`, `-`, `==`, `!=`, `<`, `<=`, `>`, `>=` and `<<`. Addition and subtraction check for overflow and underflow.
+ 
+```cpp
+Money total = first + second;
+Money remaining = total - payment;
+if (remaining >= payment) { /* compare Money objects */ }
+```
+ 
+### Exception Handling
+Custom exceptions are used for specific failures:
+- `InvalidRiskConfiguration`: thrown for invalid thresholds, and the old configuration is kept
+- `RiskEvaluationError`: thrown when a rule fails during evaluation
+- `HashComputationError`: thrown when an OpenSSL EVP call fails, so a block is never committed with a bad hash
+ 
+The menu code uses try-catch so these errors do not crash the program.
+ 
+### Function Templates
+`filterRecords` in `TransactionUtils.h` takes any vector and a condition and returns the matching records. We use it to filter risk reports (for example, the ones that are not approved).
+ 
+```cpp
+template <typename T, typename Predicate>
+std::vector<T> filterRecords(const std::vector<T>& records, Predicate pred) {
+    std::vector<T> out;
+    for (const auto& record : records) {
+        if (pred(record)) out.push_back(record);
+    }
+    return out;
+}
+```
  
 ## Limitations
  
